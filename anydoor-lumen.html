@@ -1,0 +1,1934 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>任意门 · AnyDoor</title>
+<meta name="description" content="团队网站聚合与导航交互原型，使用离线示例数据。">
+  <style>
+    /* ==========================================================================
+       1. LIQUID PORCELAIN DESIGN TOKENS & 6 ATMOSPHERIC COLOR WORLDS
+       ========================================================================== */
+    :root {
+      /* Dynamic Theme Variables (Default: 01 Porcelain Mist) */
+      --bg-a: #EEF3F9;
+      --bg-b: #DCE7F5;
+      --orb-1: rgba(37, 99, 235, 0.22);
+      --orb-2: rgba(147, 197, 253, 0.35);
+      --orb-3: rgba(191, 219, 254, 0.28);
+
+      --glass: rgba(255, 255, 255, 0.66);
+      --glass-strong: rgba(255, 255, 255, 0.84);
+      --glass-subtle: rgba(255, 255, 255, 0.42);
+      --glass-border: rgba(255, 255, 255, 0.78);
+      --glass-edge: rgba(15, 23, 42, 0.08);
+      --specular-top: rgba(255, 255, 255, 0.85);
+
+      --ink: #0F172A;
+      --muted: #475569;
+      --accent: #2563EB;
+      --accent-rgb: 37, 99, 235;
+      --pill-solid-bg: #0F172A;
+      --pill-solid-ink: #F8FAFC;
+      --card-shadow: 0 12px 30px rgba(15, 23, 42, 0.06);
+      --dial-ring: rgba(15, 23, 42, 0.11);
+
+      --font-display: 'Plus Jakarta Sans', 'Noto Sans SC', 'Microsoft YaHei', 'PingFang SC',  -apple-system, sans-serif;
+      --font-sans: 'Noto Sans SC', 'Microsoft YaHei', 'PingFang SC',  'Plus Jakarta Sans', -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', Consolas, ui-monospace, SFMono-Regular, monospace;
+      --spring: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      color: var(--ink);
+      background: linear-gradient(135deg, var(--bg-a), var(--bg-b));
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      user-select: none;
+    }
+
+    button, input, select, textarea {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(var(--accent-rgb), 0.25); border-radius: 9999px; }
+
+    /* ==========================================================================
+       2. DRIFTING SILK-AURORA AMBIENT BACKDROP
+       ========================================================================== */
+    .ambient-canvas {
+      position:fixed; inset:0; pointer-events:none;
+      background:
+        radial-gradient(circle 35vmax at 16% 11%,color-mix(in srgb,var(--orb-1) 56%,transparent),transparent),
+        radial-gradient(circle 33vmax at 83% 87%,color-mix(in srgb,var(--orb-2) 64%,transparent),transparent),
+        radial-gradient(circle 28vmax at 57% 54%,color-mix(in srgb,var(--orb-3) 50%,transparent),transparent),
+        linear-gradient(135deg,var(--bg-a),var(--bg-b));
+    }
+
+    /* ==========================================================================
+       3. LIQUID CAPSULE PRIMITIVES (100% PILL GEOMETRY)
+       ========================================================================== */
+    .pill-glass {
+      border-radius: 9999px;
+      background: var(--glass);
+      
+      
+      border: 1px solid var(--glass-border);
+      box-shadow:
+        inset 0 1px 1px var(--specular-top),
+        0 1px 0 var(--glass-edge),
+        var(--card-shadow);
+      transition: border-color .18s;
+    }
+
+    .pill-btn {
+      height: 38px;
+      padding: 0 16px;
+      border-radius: 9999px;
+      border: 1px solid var(--glass-border);
+      background: var(--glass);
+      
+      
+      box-shadow:
+        inset 0 1px 1px var(--specular-top),
+        0 6px 18px rgba(0, 0, 0, 0.06);
+      color: var(--ink);
+      font-size: 12.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.28s var(--spring);
+    }
+
+    .pill-btn:hover {
+      background: var(--glass-strong);
+      border-color: rgba(var(--accent-rgb), 0.55);
+      transform: translateY(-2px);
+      box-shadow:
+        inset 0 1px 1px var(--specular-top),
+        0 10px 24px rgba(var(--accent-rgb), 0.16);
+    }
+
+    .pill-btn.solid {
+      background: var(--pill-solid-bg);
+      color: var(--pill-solid-ink);
+      border-color: transparent;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+    }
+
+    .pill-btn.solid:hover {
+      background: var(--accent);
+      color: #FFFFFF;
+      transform: translateY(-2px);
+      box-shadow: 0 12px 26px rgba(var(--accent-rgb), 0.34);
+    }
+
+    .pill-btn.is-on {
+      background: rgba(var(--accent-rgb), 0.16);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .capsule-medallion {
+      border-radius: 10px;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(var(--accent-rgb), 0.12);
+      border: 1px solid rgba(var(--accent-rgb), 0.25);
+      color: var(--accent);
+    }
+
+    /* Sculptural Liquid-Glass Rectangular Card (18px radius) */
+    .stadium-card {
+      position: absolute;
+      top: 50%;
+      left: 0;
+      width: 232px;
+      height: 276px;
+      margin-top: -138px;
+      border-radius: 18px;
+      padding: 20px 18px 18px;
+      background: var(--glass);
+      
+      
+      border: 1px solid var(--glass-border);
+      box-shadow:
+        inset 0 1.5px 1px var(--specular-top),
+        0 20px 44px rgba(15, 23, 42, 0.1);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      cursor: pointer;
+      overflow: hidden;
+      
+      transition: border-color 0.3s ease, box-shadow 0.35s var(--spring), background 0.3s ease;
+    }
+
+    .stadium-card:hover {
+      background: var(--glass-strong);
+      border-color: rgba(var(--accent-rgb), 0.7);
+      box-shadow:
+        inset 0 1.5px 1px var(--specular-top),
+        0 28px 60px rgba(var(--accent-rgb), 0.24);
+      z-index: 48 !important;
+    }
+
+    .stadium-icon-orb {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(var(--accent-rgb), 0.1);
+      border: 1px solid rgba(var(--accent-rgb), 0.28);
+      box-shadow: inset 0 2px 6px rgba(255, 255, 255, 0.55);
+      color: var(--accent);
+    }
+
+    .pill-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 11px;
+      border-radius: 9999px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      background: rgba(var(--accent-rgb), 0.12);
+      border: 1px solid rgba(var(--accent-rgb), 0.28);
+      color: var(--accent);
+    }
+
+    /* ==========================================================================
+       4. RADIAL LIQUID PORTAL TRANSITION (VIEW 1 <-> VIEW 2) & ARC WAVE
+       ========================================================================== */
+    #portal-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    /* ==========================================================================
+       5. VIEW 1: HOMEPAGE — CAPSULE SEARCH + 3D CONCAVE CAROUSEL + DOCK
+       ========================================================================== */
+    .view-screen {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 10;
+      
+    }
+
+    .view-screen.is-hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: scale(0.96);
+      
+    }
+
+    #view-home {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 18px 24px 20px;
+    }
+
+    .home-header {
+      width: min(1280px, 100%);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      z-index: 30;
+    }
+
+    .brand-pill {
+      height: 40px;
+      padding: 0 16px 0 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+    }
+
+    .brand-orb {
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: radial-gradient(circle at 35% 35%, #FFFFFF, var(--accent));
+      box-shadow: 0 0 14px rgba(var(--accent-rgb), 0.55);
+    }
+
+    .brand-text {
+      font-family: var(--font-display);
+      font-size: 14.5px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      color: var(--ink);
+    }
+
+    .home-hero {
+      text-align: center;
+      margin-top: clamp(10px, 2vh, 22px);
+      width: min(760px, 100%);
+      z-index: 32;
+    }
+
+    .hero-title {
+      font-family: var(--font-display);
+      font-size: clamp(26px, 3.4vw, 42px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.16;
+      color: var(--ink);
+    }
+
+    .hero-sub {
+      margin-top: 6px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* Prominent Capsule Search Bar */
+    .home-search-wrap {
+      position: relative;
+      width: min(620px, 100%);
+      margin: 16px auto 0;
+      z-index: 40;
+    }
+
+    .home-search-bar {
+      height: 52px;
+      padding: 0 8px 0 7px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .engine-pill {
+      height: 38px;
+      padding: 0 14px;
+      border-radius: 9999px;
+      border: 1px solid rgba(var(--accent-rgb), 0.25);
+      background: rgba(var(--accent-rgb), 0.1);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all 0.25s var(--spring);
+    }
+
+    .engine-pill:hover {
+      background: var(--accent);
+      color: #FFFFFF;
+    }
+
+    .home-search-input {
+      flex: 1;
+      min-width: 0;
+      height: 38px;
+      border: none;
+      outline: none;
+      background: transparent;
+      font-size: 13.5px;
+      color: var(--ink);
+      padding: 0 6px;
+    }
+
+    .home-search-input::placeholder { color: var(--muted); opacity: 0.8; }
+
+    .kbd-pill {
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 9999px;
+      background: rgba(var(--accent-rgb), 0.08);
+      border: 1px solid var(--glass-border);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .search-dropdown {
+      position: absolute;
+      top: calc(100% + 10px);
+      left: 0;
+      right: 0;
+      padding: 8px;
+      border-radius: 28px;
+      background: var(--glass-strong);
+      
+      
+      border: 1px solid var(--glass-border);
+      box-shadow: inset 0 1px 1px var(--specular-top), 0 24px 60px rgba(0, 0, 0, 0.14);
+      display: none;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 310px;
+      overflow-y: auto;
+    }
+
+    .search-dropdown.open { display: flex; }
+
+    .drop-pill-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 14px;
+      border-radius: 9999px;
+      cursor: pointer;
+      transition: background 0.2s ease, transform 0.2s var(--spring);
+    }
+
+    .drop-pill-item:hover, .drop-pill-item.is-selected {
+      background: rgba(var(--accent-rgb), 0.12);
+      transform: translateX(3px);
+    }
+
+    /* 3D Concave Curved Carousel */
+    .carousel-wrapper {
+      position: relative;
+      width: 100%;
+      flex: 1;
+      min-height: 270px;
+      max-height: 355px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+    }
+
+    .carousel-stage {
+      width: 100%;
+      height: 100%;
+      perspective: 1450px;
+      perspective-origin: 50% 50%;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      cursor: grab;
+      touch-action: pan-y;
+    }
+
+    .carousel-stage:active { cursor: grabbing; }
+
+    .carousel-track {
+      position: relative;
+      width: 100%;
+      height: 290px;
+      transform-style: preserve-3d;
+    }
+
+    .carousel-nav-btn {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 35;
+      width: 44px;
+      height: 44px;
+      border-radius: 9999px;
+      background: var(--glass-strong);
+      
+      border: 1px solid var(--glass-border);
+      box-shadow: inset 0 1px 1px var(--specular-top), 0 10px 26px rgba(0, 0, 0, 0.08);
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.3s var(--spring), background 0.25s ease, color 0.25s ease;
+    }
+
+    .carousel-nav-btn:hover {
+      transform: translateY(-50%) scale(1.1);
+      background: var(--accent);
+      color: #FFFFFF;
+    }
+
+    .carousel-prev { left: 22px; }
+    .carousel-next { right: 22px; }
+
+    /* Bottom Floating Capsule-Framed Preview Dock */
+    .preview-dock {
+      width: min(760px, 100%);
+      padding: 10px 12px 10px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      z-index: 30;
+    }
+
+    @media (max-width: 720px) {
+      .preview-dock { flex-direction: column; border-radius: 30px; padding: 14px; text-align: center; }
+      .carousel-nav-btn { display: none; }
+    }
+
+    /* ==========================================================================
+       6. VIEW 2: AGGREGATION VIEW — DIAL + DUAL-LAYER TRANSITIONS + CAPSULES
+       ========================================================================== */
+    #view-hub {
+      display: flex;
+      flex-direction: column;
+      padding: 16px 26px 20px 0;
+    }
+
+    /* Top Floating Capsule Toolbar */
+    .hub-topbar {
+      position: relative;
+      z-index: 35;
+      margin-left: 26px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .topbar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .hub-search-pill {
+      height: 38px;
+      padding: 0 6px 0 14px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      width: 230px;
+    }
+
+    .hub-search-pill input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      outline: none;
+      background: transparent;
+      font-size: 12.5px;
+      color: var(--ink);
+    }
+
+    .hub-search-pill input::placeholder { color: var(--muted); }
+
+    /* Segmented Capsule Transition-Effect Switcher */
+    .segmented-pill {
+      padding: 3px;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .seg-opt {
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 9999px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s var(--spring);
+    }
+
+    .seg-opt:hover { color: var(--ink); }
+
+    .seg-opt.is-active {
+      background: var(--pill-solid-bg);
+      color: var(--pill-solid-ink);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
+    }
+
+    /* Hub Body: Left Semi-Circular Dial + Right Dual-Layer Stage */
+    .hub-body {
+      position: relative;
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      margin-top: 12px;
+    }
+
+    /* LEFT SEMI-CIRCULAR LIQUID-GLASS ROTARY DIAL */
+    .dial-column {
+      position: relative;
+      width: 318px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      z-index: 25;
+    }
+
+    .dial-shell {
+      position: relative;
+      width: 305px;
+      height: clamp(420px, 66vh, 540px);
+      display: flex;
+      align-items: center;
+      cursor: ns-resize;
+    }
+
+    .dial-disc {
+      position: absolute;
+      left: -230px;
+      top: 50%;
+      width: 460px;
+      height: 460px;
+      margin-top: -230px;
+      border-radius: 9999px;
+      background: var(--glass);
+      
+      
+      border: 1.5px solid var(--glass-border);
+      box-shadow:
+        inset 0 2px 2px var(--specular-top),
+        inset -10px 0 32px rgba(var(--accent-rgb), 0.08),
+        0 24px 64px rgba(0, 0, 0, 0.12);
+      transition: background 0.7s var(--spring), border-color 0.7s ease;
+    }
+
+    .dial-ticks-svg {
+      position: absolute;
+      left: -230px;
+      top: 50%;
+      width: 460px;
+      height: 460px;
+      margin-top: -230px;
+      pointer-events: none;
+      z-index: 3;
+      
+    }
+
+    .dial-inner-hub {
+      position: absolute;
+      left: -94px;
+      top: 50%;
+      width: 188px;
+      height: 188px;
+      margin-top: -94px;
+      border-radius: 9999px;
+      background: var(--glass-strong);
+      border: 1px solid var(--glass-border);
+      box-shadow: inset 0 2px 2px var(--specular-top), 0 12px 30px rgba(0, 0, 0, 0.08);
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      justify-content: center;
+      padding-right: 22px;
+      z-index: 6;
+      transition: background 0.7s var(--spring);
+    }
+
+    .dial-core-num {
+      font-family: var(--font-display);
+      font-size: 32px;
+      font-weight: 800;
+      line-height: 1;
+      color: var(--ink);
+    }
+
+    .dial-core-theme {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      margin-top: 5px;
+      text-align: right;
+      max-width: 78px;
+      line-height: 1.3;
+    }
+
+    /* Luminous 3-O'Clock Active Capsule Pointer */
+    .dial-pointer {
+      position: absolute;
+      left: 204px;
+      top: 50%;
+      width: 26px;
+      height: 8px;
+      margin-top: -4px;
+      border-radius: 9999px;
+      background: var(--accent);
+      box-shadow: 0 0 16px rgba(var(--accent-rgb), 0.75);
+      z-index: 9;
+      pointer-events: none;
+      transition: background 0.6s ease, box-shadow 0.6s ease;
+    }
+
+    /* 6 Pill-Medallion Nodes on the Arc */
+    .dial-node {
+      position: absolute;
+      left: 0;
+      top: 50%;
+      z-index: 10;
+      height: 40px;
+      padding: 0 16px 0 10px;
+      border-radius: 9999px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+      
+      transition: color 0.3s ease, background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .dial-node:hover {
+      color: var(--ink);
+      background: var(--glass-subtle);
+    }
+
+    .dial-node.is-active {
+      background: var(--glass-strong);
+      border-color: rgba(var(--accent-rgb), 0.65);
+      color: var(--ink);
+      box-shadow: inset 0 1px 1px var(--specular-top), 0 12px 28px rgba(var(--accent-rgb), 0.22);
+      z-index: 14;
+    }
+
+    .dial-node-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 9999px;
+      background: rgba(var(--accent-rgb), 0.12);
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+    }
+
+    .dial-node-label {
+      font-family: var(--font-display);
+      font-size: 13.5px;
+      font-weight: 700;
+    }
+
+    .dial-micro-btn {
+      position: absolute;
+      left: 22px;
+      width: 34px;
+      height: 34px;
+      border-radius: 9999px;
+      background: var(--glass);
+      
+      border: 1px solid var(--glass-border);
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 15;
+      transition: all 0.25s var(--spring);
+    }
+
+    .dial-micro-btn:hover {
+      background: var(--accent);
+      color: #FFFFFF;
+      transform: scale(1.08);
+    }
+
+    .dial-up { top: 18px; }
+    .dial-down { bottom: 48px; }
+
+    .dial-caption {
+      position: absolute;
+      bottom: 14px;
+      left: 20px;
+      padding: 5px 12px;
+      border-radius: 9999px;
+      background: var(--glass-subtle);
+      border: 1px solid var(--glass-border);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    /* ==========================================================================
+       7. RIGHT DUAL-LAYER STAGE & 3 DIRECTION-AWARE PAGE SWITCHING EFFECTS
+       ========================================================================== */
+    .stage-viewport {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      perspective: 1400px;
+      overflow: hidden;
+    }
+
+    .stage-layer {
+      position: absolute;
+      inset: 0;
+      overflow-y: auto;
+      padding: 8px 14px 36px 22px;
+      
+    }
+
+    .stage-layer.outgoing-layer {
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    .stage-layer.incoming-layer {
+      z-index: 10;
+    }
+
+    /* --- MODE A: 旋盘切页 (ORBITAL SWING — DEFAULT) --- */
+    .fx-orbital-out-next {
+      transform-origin: -20vw 50%;
+      animation: orbitalOutNext 0.62s var(--spring) forwards;
+    }
+    .fx-orbital-in-next {
+      transform-origin: -20vw 50%;
+      animation: orbitalInNext 0.62s var(--spring) forwards;
+    }
+    .fx-orbital-out-prev {
+      transform-origin: -20vw 50%;
+      animation: orbitalOutPrev 0.62s var(--spring) forwards;
+    }
+    .fx-orbital-in-prev {
+      transform-origin: -20vw 50%;
+      animation: orbitalInPrev 0.62s var(--spring) forwards;
+    }
+
+    @keyframes orbitalOutNext {
+      0% { transform: rotate(0deg) scale(1); opacity: 1;  }
+      100% { transform: rotate(-30deg) scale(0.92); opacity: 0;  }
+    }
+    @keyframes orbitalInNext {
+      0% { transform: rotate(30deg) scale(0.92); opacity: 0;  }
+      100% { transform: rotate(0deg) scale(1); opacity: 1;  }
+    }
+    @keyframes orbitalOutPrev {
+      0% { transform: rotate(0deg) scale(1); opacity: 1;  }
+      100% { transform: rotate(30deg) scale(0.92); opacity: 0;  }
+    }
+    @keyframes orbitalInPrev {
+      0% { transform: rotate(-30deg) scale(0.92); opacity: 0;  }
+      100% { transform: rotate(0deg) scale(1); opacity: 1;  }
+    }
+
+    /* --- MODE B: 折叠扭曲 (3D FOLD & WARP) --- */
+    .fx-fold-out-next {
+      transform-origin: 20% 50%;
+      animation: foldOutNext 0.64s var(--spring) forwards;
+    }
+    .fx-fold-in-next {
+      transform-origin: 80% 50%;
+      animation: foldInNext 0.64s var(--spring) forwards;
+    }
+    .fx-fold-out-prev {
+      transform-origin: 80% 50%;
+      animation: foldOutPrev 0.64s var(--spring) forwards;
+    }
+    .fx-fold-in-prev {
+      transform-origin: 20% 50%;
+      animation: foldInPrev 0.64s var(--spring) forwards;
+    }
+
+    @keyframes foldOutNext {
+      0% { transform: none; opacity: 1;  }
+      100% { transform: rotateY(-46deg) rotateX(12deg) skewY(-7deg) translateX(-60px) scale(0.84); opacity: 0;  }
+    }
+    @keyframes foldInNext {
+      0% { transform: rotateY(46deg) rotateX(-10deg) skewY(7deg) translateX(70px) scale(0.86); opacity: 0;  }
+      100% { transform: none; opacity: 1;  }
+    }
+    @keyframes foldOutPrev {
+      0% { transform: none; opacity: 1;  }
+      100% { transform: rotateY(46deg) rotateX(-12deg) skewY(7deg) translateX(60px) scale(0.84); opacity: 0;  }
+    }
+    @keyframes foldInPrev {
+      0% { transform: rotateY(-46deg) rotateX(10deg) skewY(-7deg) translateX(-70px) scale(0.86); opacity: 0;  }
+      100% { transform: none; opacity: 1;  }
+    }
+
+    /* Gleaming Glass-Fold Light Streak */
+    .fold-light-streak {
+      position: absolute;
+      inset: -20%;
+      z-index: 30;
+      pointer-events: none;
+      background: linear-gradient(110deg, transparent 36%, rgba(255, 255, 255, 0.42) 50%, transparent 64%);
+      animation: streakSweep 0.62s var(--spring) forwards;
+    }
+
+    @keyframes streakSweep {
+      0% { transform: translateX(-80%); opacity: 0; }
+      35% { opacity: 1; }
+      100% { transform: translateX(80%); opacity: 0; }
+    }
+
+    /* --- MODE C: 液态涟漪 (LIQUID WARP WITH SVG DISPLACEMENT) --- */
+    .fx-liquid-out-next {
+      animation: liquidOutNext 0.62s var(--spring) forwards;
+    }
+    .fx-liquid-in-next {
+      animation: liquidInNext 0.62s var(--spring) forwards;
+    }
+    .fx-liquid-out-prev {
+      animation: liquidOutPrev 0.62s var(--spring) forwards;
+    }
+    .fx-liquid-in-prev {
+      animation: liquidInPrev 0.62s var(--spring) forwards;
+    }
+
+    @keyframes liquidOutNext {
+      0% { transform: scale(1) rotateZ(0deg); opacity: 1; }
+      100% { transform: scale(0.86) rotateZ(-6deg) translateY(-24px); opacity: 0; }
+    }
+    @keyframes liquidInNext {
+      0% { transform: scale(0.86) rotateZ(6deg) translateY(24px); opacity: 0; }
+      100% { transform: scale(1) rotateZ(0deg) translateY(0); opacity: 1; }
+    }
+    @keyframes liquidOutPrev {
+      0% { transform: scale(1) rotateZ(0deg); opacity: 1; }
+      100% { transform: scale(0.86) rotateZ(6deg) translateY(24px); opacity: 0; }
+    }
+    @keyframes liquidInPrev {
+      0% { transform: scale(0.86) rotateZ(-6deg) translateY(-24px); opacity: 0; }
+      100% { transform: scale(1) rotateZ(0deg) translateY(0); opacity: 1; }
+    }
+
+    /* Category Heading inside Stage */
+    .stage-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 22px;
+      flex-wrap: wrap;
+    }
+
+    .stage-title {
+      font-family: var(--font-display);
+      font-size: clamp(24px, 2.5vw, 32px);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+
+    /* ==========================================================================
+       8. REFINED RECTANGULAR WEBSITE CARDS (16px RADIUS) + FLOATING HOVER
+       ========================================================================== */
+    .capsule-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 20px;
+      padding: 8px 4px 28px;
+    }
+
+    @media (max-width: 980px) {
+      .dial-column { width: 220px; }
+    }
+
+    .site-rect-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 18px 18px 16px;
+      border-radius: 16px;
+      background: var(--glass);
+      
+      
+      border: 1px solid var(--glass-border);
+      box-shadow:
+        inset 0 1px 0 var(--specular-top),
+        0 10px 26px rgba(0, 0, 0, 0.06);
+      cursor: pointer;
+      overflow: hidden;
+      transform-style: preserve-3d;
+      
+      transition:
+        transform 0.42s var(--spring),
+        background 0.35s ease,
+        border-color 0.35s ease,
+        box-shadow 0.42s var(--spring);
+    }
+
+    /* Cursor-tracked Liquid Glass Spotlight Sheen */
+    .site-rect-card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 16px;
+      background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.36), transparent 65%);
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      pointer-events: none;
+    }
+
+    .site-rect-card:hover::before { opacity: 1; }
+
+    /* DRAMATIC FLOATING HOVER STATE */
+    .site-rect-card:hover {
+      background: var(--glass-strong);
+      border-color: rgba(var(--accent-rgb), 0.72);
+      z-index: 20;
+      box-shadow:
+        inset 0 1px 1px var(--specular-top),
+        0 24px 44px -10px rgba(var(--accent-rgb), 0.34),
+        0 14px 28px -8px rgba(0, 0, 0, 0.16);
+    }
+
+    /* Luminous Highlight Ring when jumped from View 1 */
+    .site-rect-card.is-highlighted {
+      border-color: var(--accent);
+      box-shadow:
+        0 0 0 3px rgba(var(--accent-rgb), 0.35),
+        0 24px 48px rgba(var(--accent-rgb), 0.32);
+      animation: highlightRing 0.72s ease-in-out 3;
+    }
+
+    @keyframes highlightRing {
+      0%, 100% { box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.3), 0 18px 36px rgba(var(--accent-rgb), 0.24); }
+      50% { box-shadow: 0 0 0 6px rgba(var(--accent-rgb), 0.55), 0 28px 54px rgba(var(--accent-rgb), 0.42); }
+    }
+
+    .rect-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .rect-identity {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .rect-icon-box {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(var(--accent-rgb), 0.12);
+      border: 1px solid rgba(var(--accent-rgb), 0.26);
+      box-shadow: inset 0 1.5px 4px rgba(255, 255, 255, 0.45);
+      color: var(--accent);
+      transition: transform 0.35s var(--spring), background 0.3s ease, color 0.3s ease;
+    }
+
+    .site-rect-card:hover .rect-icon-box {
+      transform: scale(1.06);
+      background: var(--accent);
+      color: #FFFFFF;
+    }
+
+    .rect-title-wrap {
+      min-width: 0;
+    }
+
+    .rect-name {
+      font-family: var(--font-display);
+      font-size: 15.5px;
+      font-weight: 700;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .rect-domain {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .rect-desc {
+      font-size: 12.5px;
+      line-height: 1.58;
+      color: var(--muted);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      min-height: 39px;
+    }
+
+    .rect-bottom-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--glass-edge);
+    }
+
+    .rect-tags {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .rect-tag-pill {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 9999px;
+      background: rgba(var(--accent-rgb), 0.11);
+      border: 1px solid rgba(var(--accent-rgb), 0.2);
+      color: var(--accent);
+      white-space: nowrap;
+    }
+
+    .rect-visit-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 11px;
+      border-radius: 9999px;
+      background: var(--glass-subtle);
+      border: 1px solid var(--glass-border);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink);
+      flex-shrink: 0;
+      transition: all 0.28s var(--spring);
+    }
+
+    .site-rect-card:hover .rect-visit-pill {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+      transform: translateX(2px);
+    }
+
+    .capsule-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .micro-pill-act {
+      width: 32px;
+      height: 32px;
+      border-radius: 9999px;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-subtle);
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.25s var(--spring);
+    }
+
+    .micro-pill-act:hover {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+      transform: scale(1.1);
+    }
+
+    .micro-pill-act.is-fav {
+      color: #F59E0B;
+      border-color: rgba(245, 158, 11, 0.45);
+      background: rgba(245, 158, 11, 0.14);
+    }
+
+    /* ==========================================================================
+       9. MODALS (⌘K & + ADD SITE) & FLOATING CAPSULE TOASTS
+       ========================================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: rgba(9, 14, 26, 0.48);
+      
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal-card {
+      width: min(540px, 100%);
+      border-radius: 34px;
+      background: var(--glass-strong);
+      
+      
+      border: 1px solid var(--glass-border);
+      box-shadow: inset 0 1.5px 1px var(--specular-top), 0 32px 80px rgba(0, 0, 0, 0.28);
+      padding: 20px;
+      color: var(--ink);
+    }
+
+    .modal-pill-input {
+      width: 100%;
+      height: 42px;
+      padding: 0 16px;
+      border-radius: 9999px;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-subtle);
+      color: var(--ink);
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.25s ease, background 0.25s ease;
+    }
+
+    .modal-pill-input:focus {
+      border-color: var(--accent);
+      background: var(--glass-strong);
+    }
+
+    #toast-wrap {
+      position: fixed;
+      bottom: 22px;
+      right: 24px;
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .toast-pill {
+      padding: 10px 18px;
+      border-radius: 9999px;
+      background: var(--pill-solid-bg);
+      color: var(--pill-solid-ink);
+      font-size: 12.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.22);
+      animation: toastPop 0.28s var(--spring) forwards;
+    }
+
+    @keyframes toastPop {
+      from { opacity: 0; transform: translateY(12px) scale(0.95); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+/* 任意门，沿用参考页的玻璃材质、六种分类配色与双页结构 */
+:root{--hair:rgba(var(--accent-rgb),.14);--tint:rgba(var(--accent-rgb),.085)}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--accent);outline-offset:2px}svg{flex:none}input,textarea,.addr{user-select:text}option{color:var(--ink);background:var(--bg-a)}.link{border:0;background:none;color:var(--accent);font-size:13px;font-weight:600}.tools,.row,.lineup,#streams,#foot,.pills,.fieldline{display:flex;align-items:center;gap:9px}.lineup,#foot{justify-content:space-between}.pills,.fieldline,.lineup{flex-wrap:wrap}.tools button svg{width:16px;height:16px}.brand-pill{color:var(--ink);box-shadow:inset 0 1px var(--specular-top),var(--card-shadow)}.brand-text{font-size:17px;letter-spacing:-.03em}.brand-pill{gap:8px;padding-left:7px}.tools .more{padding:0;width:39px}.tools .disco{color:var(--accent)}
+#view-home{justify-content:space-between;overflow-x:hidden;overflow-y:auto;gap:clamp(10px,1.7vh,20px);padding:22px 0 15px}.home-header,#foot{width:min(1400px,calc(100% - 72px));flex:none}.home-hero{margin-top:clamp(3px,2vh,26px);flex:none;width:min(720px,calc(100% - 32px))}.hero-title{font-size:clamp(38px,5vw,61px);letter-spacing:.095em;text-indent:.095em;line-height:1.22}.hero-sub{font-size:14px;letter-spacing:.08em;margin-top:9px}.home-search-wrap{width:min(670px,100%);margin-top:22px}.home-search-bar{height:59px;padding-inline:9px 13px}.home-search-bar:focus-within{box-shadow:0 0 0 3px var(--hair),var(--card-shadow)}.home-search-input{font-size:15px}.engine-pill{max-width:128px;display:block;border:0;padding-inline:13px;outline:none;height:39px;font-size:13px}.kbd-pill{cursor:pointer}.search-dropdown{border-radius:22px;text-align:left}.result{border:0;background:none;border-radius:13px;padding:10px 13px;display:flex;align-items:center;gap:12px;text-align:left;width:100%;font-size:14px}.result:hover,.result.active{background:var(--tint)}.result small{display:block;color:var(--muted);margin-top:2px}.result .addr{margin-left:auto}.result>span{min-width:0;overflow-wrap:anywhere}.result .glyph{flex:none}.hits{color:var(--muted);font-size:12px;padding:5px 12px}.addr{font-family:var(--font-mono);font-size:12px;overflow-wrap:anywhere;color:var(--muted)}mark{border-radius:3px;background:var(--hair);color:var(--accent)}
+#streams{padding:4px;gap:2px;z-index:22;flex:none;margin-top:6px;box-shadow:inset 0 1px var(--specular-top),0 3px 12px var(--glass-edge)}#streams button,.tabs button{font-size:13px;font-weight:550;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;border:0;border-radius:100px;padding:8px 16px;background:transparent;transition:all .2s}#streams button[aria-pressed=true],.tabs button.on{background:var(--pill-solid-bg);color:var(--pill-solid-ink);box-shadow:var(--card-shadow)}#streams button:hover,.tabs button:hover{background:var(--tint);color:var(--ink)}.carousel-wrapper{min-height:278px;max-height:390px;flex:1 0 290px}.carousel-stage{mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent)}.carousel-track{flex:none}.stadium-card{height:264px;margin-top:-132px;border-radius:21px;padding:18px;align-items:stretch;text-align:center;font-size:13px;font-weight:400}.stadium-card:hover,.stadium-card.focused{background:var(--glass-strong)}.stadium-card.focused{border-color:rgba(var(--accent-rgb),.46);box-shadow:inset 0 1px var(--specular-top),0 14px 38px rgba(var(--accent-rgb),.16)}.stadium-card h3{font-size:19px;line-height:1.45;letter-spacing:.012em}.stadium-card .addr{font-size:11.5px;line-height:1.65;margin-top:4px}.stadium-card .desc{font-size:12px;line-height:1.65;min-height:39px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.crop{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.glyph{flex:none;display:inline-grid;place-items:center;width:39px;height:39px;color:white;background:linear-gradient(145deg,color-mix(in srgb,var(--tone),white 19%),var(--tone) 65%,color-mix(in srgb,var(--tone),black 10%));border-radius:12px;box-shadow:inset 0 1px 2px #ffffffa0,0 6px 14px color-mix(in srgb,var(--tone) 22%,transparent)}.stadium-card .glyph{margin:0 auto;width:62px;height:62px;border-radius:19px}.stadium-card .glyph svg{width:34px;height:34px}.badgeNo{font:600 11px var(--font-mono);color:var(--muted)}.preview-dock{width:min(780px,calc(100% - 40px));flex:none;padding:11px 14px;min-height:69px}.preview-dock>div{flex:1}.preview-dock #dock-icon{background:transparent;border:0;box-shadow:none}.preview-dock #dock-actions{flex:none;display:flex;gap:6px}#dock-desc{max-width:min(395px,40vw)!important}#dock-name{max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#dock-domain{overflow-wrap:anywhere}#foot{color:var(--muted);font-size:12px;gap:16px;min-height:26px}#figures{word-spacing:3px}.blank{display:flex;justify-content:center;align-items:center;flex-direction:column;text-align:center;padding:30px 10px;gap:15px;width:100%;color:var(--muted);font-size:14px}
+#view-hub{padding-top:22px}.hub-topbar{row-gap:12px}.hub-search-pill{width:min(290px,27vw)}.dial-column{width:338px}.dial-caption{white-space:nowrap}.stage-layer{padding-top:28px}.stage-header{margin-bottom:18px}.stage-title{font-size:31px}.muted,.help{font-size:13px;line-height:1.7;color:var(--muted)}.stage-title+.muted{margin-top:5px}.capsule-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,292px),1fr));gap:16px}.site-rect-card{gap:15px;min-width:0}.rect-title-wrap{flex:1;min-width:0}.rect-top-row{gap:4px}.rect-identity{min-width:0;flex:1}.rect-domain{max-width:100%;font:12px var(--font-mono);margin-top:4px}.rect-desc{font-size:13px}.rect-name{font-size:16px}.rect-bottom-row{font-size:12px;color:var(--muted);border-top:1px solid var(--glass-edge);padding-top:12px}.mini{font:12px var(--font-sans);color:var(--muted);border:1px solid var(--glass-border);border-radius:30px;background:var(--glass);padding:8px 12px;max-width:142px;cursor:pointer}.mini.on,.mini:hover{background:var(--tint);border-color:var(--accent);color:var(--ink)}.site-rect-card.chosen{outline:2px solid var(--accent)}.pill-btn.is-on,.micro-pill-act.is-fav{color:var(--accent);background:var(--tint)}.pin{font-size:11px;color:var(--accent)}#compactNav{display:none}.site-rect-card.condensed .rect-desc{display:none}.capsule-grid.asList{grid-template-columns:1fr}.site-rect-card.condensed{gap:8px;padding:12px}.site-rect-card.condensed .rect-bottom-row{padding-top:6px}.batch{padding:12px;margin:6px 4px 14px;background:var(--glass);border-radius:20px}
+#panel{margin:auto;max-height:88dvh;overflow:auto;width:min(550px,calc(100% - 32px));max-width:none;padding:23px;border-radius:27px;user-select:text;background:color-mix(in srgb,var(--bg-a) 55%,var(--glass-strong));color:var(--ink)}#panel.wide{width:min(870px,calc(100% - 32px))}#panel::backdrop{background:#0b163449;margin:15px 0 9px}#panel .lineup:first-child{margin-bottom:14px}#panel .lineup.bottom{margin:19px 0 0}#panel .muted{overflow-wrap:anywhere}#panel .help{margin:10px 0 14px}.tabs{background:var(--glass-subtle);display:flex;width:fit-content;flex-wrap:wrap;padding:3px;border:1px solid var(--glass-border);gap:2px;border-radius:20px;margin:0 0 14px}.tabs button{padding:7px 13px}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.full{grid-column:1/-1}.fields label,.field{font-size:13px;font-weight:550;display:grid;gap:6px;min-width:0}.modal-pill-input{min-width:0;background:var(--glass);font-size:14px}.fields textarea{height:156px;resize:vertical;line-height:1.8;padding:14px;border-radius:20px}#panel .actions{display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:18px}.msg{padding:12px 14px;border:1px solid var(--hair);color:var(--ink);font-size:13px;line-height:1.6;background:var(--tint);border-radius:14px;margin-block:10px;overflow-wrap:anywhere}.msg:empty{display:none}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:16px 0}.inventory{overflow:visible}.inventory .record{padding-block:8px}#panel:has(.inventory) .bottom{position:sticky;bottom:-23px;background:var(--bg-a);padding:12px 16px;margin:0 -16px -14px;border-top:1px solid var(--glass-edge)}#panel:has(.inventory){scroll-padding-bottom:80px}@media(max-width:600px){#panel:has(.inventory) .bottom{bottom:-16px}}.record{display:grid;grid-template-columns:18px minmax(0,2fr) minmax(80px,1fr) minmax(110px,1fr) 74px;align-items:center;gap:12px;padding:12px 9px;font-size:13px;border-top:1px solid var(--glass-edge)}.record:has(input:checked){background:var(--tint)}.record small{display:block;line-height:1.6;overflow-wrap:anywhere}.record input{width:16px;height:16px;accent-color:var(--accent)}.record .mini{width:100%;min-width:0}.record>span:last-child{color:var(--accent)}.record.done>span:last-child{color:var(--muted)}.record label{overflow-wrap:anywhere}.record .addr{font-size:11px}.headrow{color:var(--muted);font-size:12px}.record.done{opacity:.8}.item{padding:12px 2px;border-top:1px solid var(--glass-edge);font-size:13px}.item .grow{flex:1;min-width:0;overflow-wrap:anywhere}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0 20px}.kpis strong{display:block;font-size:21px;color:var(--ink);font-family:var(--font-display)}.kpis span{font-size:12px;color:var(--muted)}.warn{color:var(--ink);border-color:var(--glass-edge)}.hotkey{font:12px var(--font-mono)}[hidden]{display:none!important}
+@media(max-height:790px){#view-home{gap:8px;padding-block:13px 9px}.hero-title{font-size:40px}.home-search-wrap{margin-top:14px}.home-hero{margin-top:4px}.hero-sub{font-size:13px;margin-top:4px}.stadium-card{height:236px;margin-top:-118px}.carousel-wrapper{flex-basis:265px;min-height:265px;max-height:310px}.home-search-bar{height:50px}.carousel-track{height:260px}.preview-dock{min-height:60px;padding-block:7px}.stadium-card .glyph{width:52px;height:52px}}
+@media(max-width:1080px){.hub-topbar{justify-content:flex-start}.hub-topbar .tools{margin-left:auto}.hub-query{order:3}.hub-search-pill{width:48vw}.dial-column{width:295px}.dial-shell{transform:scale(.84);transform-origin:left center}.stage-layer{padding-left:8px}.home-header,#foot{width:calc(100% - 40px)}.tools .pill-btn{padding-inline:12px}.tools .more{padding:0}.tools{gap:6px}}
+@media(max-width:800px){.hub-body{flex-direction:column}#compactNav{display:flex;gap:5px;flex-wrap:wrap;margin:0 16px 8px}#compactNav .mini{padding:5px 10px}.dial-column{display:none}.hub-topbar{margin-inline:16px;justify-content:space-between}.stage-layer{padding:13px 14px 30px}.hub-query{width:100%}.hub-search-pill{flex:1}.capsule-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,265px),1fr))}#view-hub{padding:14px 0 0}#top-cat-badge{display:none}.home-header,#foot{width:calc(100% - 32px)}.tools .wideLabel{display:none}.tools .pill-btn{padding:0 11px}.tools .more{padding:0}.preview-dock{flex-direction:row;border-radius:26px;gap:8px}.preview-dock #dock-domain{display:none}#dock-name{font-size:14px!important}#dock-desc{max-width:42vw!important}#figures{display:none}.carousel-nav-btn{display:flex;width:34px;height:34px}.carousel-prev{left:10px}.carousel-next{right:10px}.stage-title{font-size:24px}.stage-header{gap:8px}.stage-header .mini{max-width:109px}.home-search-wrap{margin-top:16px}.home-search-input{font-size:14px}.home-search-bar{height:51px}.home-hero{margin-top:10px}.hero-title{font-size:42px}#streams button{font-size:12px;padding:8px 10px}#streams button svg{display:none}}
+@media(max-width:600px){.brand-text{font-size:14px}.brand-pill{height:36px;padding:0 10px 0 4px;gap:3px}.brand-pill svg{width:26px}.tools .pill-btn,.hub-topbar .pill-btn{font-size:12px;height:35px;padding:0 10px;gap:5px}.tools .more{width:35px}.tools .pill-btn svg{width:14px}.home-header,.hub-topbar{gap:7px}.tools .disco .long{display:none}.tools .pill-btn.add span{display:none}.tools .pill-btn.add{width:35px}.hero-sub{font-size:12px}.home-hero .kbd-pill{display:none}.engine-pill{font-size:12px;height:34px;max-width:98px;padding-inline:7px}.home-search-bar{gap:3px;padding-inline:6px}.home-search-input{font-size:13px}.preview-dock{width:calc(100% - 32px);padding:10px 12px;gap:8px}.preview-dock>div:first-child{gap:7px!important}.preview-dock #dock-cat{display:none}.preview-dock #dock-desc{max-width:38vw!important;font-size:11px!important}.preview-dock #dock-icon{width:34px!important;height:34px!important}.preview-dock .pill-btn{height:35px;padding:0 11px;font-size:12px}.preview-dock .pill-btn svg{display:none}.preview-dock .glyph{width:33px;height:33px}.preview-dock #dock-name{max-width:38vw}#streams{gap:0;padding:3px}#streams button{padding:8px 9px}#foot{font-size:11px}#panel{padding:16px}#panel h2{font-size:17px}.tabs button{font-size:12px;padding:7px 10px}.record{grid-template-columns:17px 1fr 90px;padding-inline:3px;gap:5px 7px}.record .mini{padding-inline:4px}.record input{grid-row:1/3}.record .kind{grid-column:2;grid-row:2;color:var(--muted);font-size:12px}.record>span:last-child{grid-column:3;grid-row:1;text-align:right;font-size:12px}.headrow{display:none}.fields{gap:10px}.fields .modal-pill-input{font-size:13px;padding-inline:11px}.result .addr{display:none}.kpis{grid-template-columns:1fr 1fr}.stage-header{margin-bottom:6px}#toast-wrap{right:14px;left:14px;align-items:center}.carousel-wrapper{min-height:270px;flex-basis:270px;max-height:320px}.stadium-card{height:242px;margin-top:-121px}.item{flex-wrap:wrap}.hub-topbar .tools .pill-btn,.home-header .tools .pill-btn{padding-inline:8px}.sideText{display:none}}
+@media(max-width:425px){.brand-text{display:none}.brand-pill{width:36px;padding:4px;justify-content:center}.tools{gap:4px}.tools .disco svg{display:none}#streams button{padding-inline:7px}.home-hero{margin-top:6px}.tools .pill-btn{padding-inline:8px}}@media(max-width:389px){.brand-text{display:none}.tools .pill-btn{font-size:11px}#streams button{font-size:11px;padding-inline:7px}.tools .add{display:none}.preview-dock #dock-icon{display:none!important}.preview-dock .pill-btn{padding:0 8px}.preview-dock #dock-desc{max-width:45vw!important}.stage-header .mini{max-width:94px}.tools .more{width:33px}.topbar-group{gap:5px}.hub-topbar{margin-inline:10px}}
+#view-home .home-hero,#view-home .home-search-wrap{margin-top:0}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+    /* 固定底色配合半透明卡面，移动时避免重复取样背景。 */
+    .view-screen.is-hidden{display:none!important}
+    .carousel-track .stadium-card{transition:border-color .16s,background-color .16s}
+    .carousel-stage{mask-image:none}
+    .carousel-wrapper:before,.carousel-wrapper:after{content:'';position:absolute;inset:0 auto 0 0;width:7%;z-index:21;pointer-events:none;background:linear-gradient(to right,var(--bg-a),transparent);opacity:.74}
+    .carousel-wrapper:after{left:auto;right:0;background:linear-gradient(to left,var(--bg-b),transparent)}
+    .search-dropdown{background:linear-gradient(var(--glass-strong),var(--glass-strong)),var(--bg-a)}
+    #panel{background:linear-gradient(var(--glass-subtle),var(--glass-subtle)),var(--bg-a)}
+    .site-rect-card{transition:transform .16s,border-color .16s}
+    .stage-layer.incoming-layer[class*="fx-"]{animation-duration:.32s!important}
+    @media(prefers-reduced-motion:no-preference){.view-screen:not(.is-hidden){animation:revealPage .2s ease-out}}
+    @keyframes revealPage{from{opacity:.72}to{opacity:1}}
+  </style></head>
+<body>
+
+  <div class="ambient-canvas"></div>
+  <section id="view-home" class="view-screen">
+ <header class="home-header">
+  <button class="brand-pill pill-glass" onclick="resetHome()" aria-label="返回首页默认视图"><svg viewBox="0 0 32 32" width="30" height="30" fill="none"><path d="M4 28V14a12 12 0 0 1 24 0v14H4Z" fill="var(--accent)"/><path d="M8 27V14a8 8 0 0 1 16 0v13" fill="var(--bg-b)"/><path d="m10 13 10-5v23l-10-4z" fill="var(--accent)"/><circle cx="17" cy="20" r="1.2" fill="white"/></svg><span class="brand-text">AnyDoor</span></button>
+  <div class="tools" id="home-tools"></div>
+ </header>
+ <div class="home-hero">
+  <div class="home-search-wrap">
+   <div class="home-search-bar pill-glass">
+    <select id="scope" class="engine-pill" aria-label="搜索分类"></select>
+    <input id="home-search-input" type="search" class="home-search-input" aria-label="全局搜索" autocomplete="off" placeholder="搜索网站、IP、端口或维护人…">
+    <button class="kbd-pill" onclick="searchFocus()" aria-label="搜索快捷键">Ctrl K</button>
+   </div><div id="home-search-dropdown" class="search-dropdown"></div>
+  </div>
+ </div>
+ <nav id="streams" class="pill-glass" aria-label="首页网站分组"></nav>
+     <div class="carousel-wrapper">
+      <button class="carousel-nav-btn carousel-prev" onclick="nudgeCarousel(1)" title="向左滑动">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+      </button>
+
+      <div id="carousel-stage" class="carousel-stage">
+        <div id="carousel-track" class="carousel-track"></div>
+      </div>
+
+      <button class="carousel-nav-btn carousel-next" onclick="nudgeCarousel(-1)" title="向右滑动">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+    </div>
+
+    <!-- Bottom Floating Capsule-Framed Preview Dock -->
+    <div class="preview-dock pill-glass">
+      <div style="display:flex; align-items:center; gap:14px; min-width:0;">
+        <div id="dock-icon" class="rect-icon-box" style="width:44px; height:44px;"></div>
+        <div style="min-width:0; text-align:left;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong id="dock-name" style="font-family:var(--font-display); font-size:15.5px; color:var(--ink);">任意门</strong>
+            <span id="dock-cat" class="pill-badge">团队导航</span>
+            <span id="dock-domain" style="font-family:var(--font-mono); font-size:11px; color:var(--muted);"></span>
+          </div>
+          <p id="dock-desc" style="font-size:12px; color:var(--muted); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:420px;"></p>
+        </div>
+      </div>
+      <button id="dock-cta" class="pill-btn solid" style="flex-shrink:0;">
+        <span>查看分类</span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M7 17 17 7M7 7h10v10"/></svg>
+      </button>
+    </div>
+
+ <footer id="foot"><span>交互原型 · 示例数据</span><span id="figures"></span><button class="link" onclick="manage()">管理中心 ↗</button></footer>
+</section>
+<section id="view-hub" class="view-screen is-hidden">
+ <header class="hub-topbar">
+  <div class="topbar-group"><button class="pill-btn" onclick="returnToHome(event)">← 首页</button><span class="pill-badge" id="top-cat-badge"></span></div>
+  <div class="topbar-group hub-query"><div class="hub-search-pill pill-glass"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="hub-filter-input" type="search" placeholder="搜索当前分类…" autocomplete="off" aria-label="搜索当前分类"><span class="kbd-pill">/</span></div><button class="pill-btn" id="fav-filter-btn" onclick="toggleFavOnly()">☆ 仅看收藏</button></div>
+  <div class="tools" id="hub-tools"></div>
+ </header>
+     <!-- Main Hub Workspace -->
+    <div class="hub-body">
+      <!-- Left Semi-Circular Rotary Dial -->
+      <aside class="dial-column">
+        <button class="dial-micro-btn dial-up" onclick="stepCategory(-1)" title="上一分类 (↑)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m18 15-6-6-6 6"/></svg>
+        </button>
+
+        <div id="dial-shell" class="dial-shell" title="滚轮滑动或上下拖拽转动半圆转盘">
+          <div class="dial-disc"></div>
+
+          <svg id="dial-ticks-svg" class="dial-ticks-svg" viewBox="0 0 460 460" fill="none">
+            <circle cx="230" cy="230" r="214" stroke="var(--dial-ring)" stroke-width="1"/>
+            <circle cx="230" cy="230" r="182" stroke="var(--dial-ring)" stroke-width="1" stroke-dasharray="3 6"/>
+            <g id="dial-ticks-g" stroke="var(--ink)"></g>
+          </svg>
+
+          <div class="dial-inner-hub">
+            <div id="dial-core-num" class="dial-core-num">01</div>
+            <div id="dial-core-theme" class="dial-core-theme">PORCELAIN MIST</div>
+          </div>
+
+          <div class="dial-pointer"></div>
+          <div id="dial-nodes"></div>
+        </div>
+
+        <button class="dial-micro-btn dial-down" onclick="stepCategory(1)" title="下一分类 (↓)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+
+        <div class="dial-caption">滚轮 / 拖拽转盘 / ↑↓ 切页</div>
+      </aside>
+
+      <div id="compactNav"></div>
+      <main id="stage-viewport" class="stage-viewport">
+        <div id="active-stage-layer" class="stage-layer incoming-layer"></div>
+      </main>
+    </div>
+  </section>
+
+</section>
+<dialog id="panel" class="modal-card" aria-labelledby="panelTitle"></dialog>
+<div id="toast-wrap" role="status"></div>
+
+<script>
+    const PALETTES = [
+      {
+
+        bgA: '#EEF3F9', bgB: '#DCE7F5',
+        orb1: 'rgba(37, 99, 235, 0.22)', orb2: 'rgba(147, 197, 253, 0.36)', orb3: 'rgba(191, 219, 254, 0.28)',
+        glass: 'rgba(255, 255, 255, 0.68)', glassStrong: 'rgba(255, 255, 255, 0.88)', glassSubtle: 'rgba(255, 255, 255, 0.44)',
+        glassBorder: 'rgba(255, 255, 255, 0.82)', glassEdge: 'rgba(15, 23, 42, 0.08)', specularTop: 'rgba(255, 255, 255, 0.92)',
+        ink: '#0F172A', muted: '#475569', accent: '#2563EB', accentRgb: '37, 99, 235',
+        solidBg: '#0F172A', solidInk: '#F8FAFC', dialRing: 'rgba(15, 23, 42, 0.12)',
+        shadow: '0 12px 30px rgba(15, 23, 42, 0.06)',
+
+      },
+      {
+
+        bgA: '#081226', bgB: '#12264A',
+        orb1: 'rgba(56, 189, 248, 0.28)', orb2: 'rgba(37, 99, 235, 0.26)', orb3: 'rgba(14, 165, 233, 0.2)',
+        glass: 'rgba(16, 33, 66, 0.58)', glassStrong: 'rgba(22, 44, 88, 0.82)', glassSubtle: 'rgba(16, 33, 66, 0.36)',
+        glassBorder: 'rgba(186, 230, 253, 0.22)', glassEdge: 'rgba(255, 255, 255, 0.08)', specularTop: 'rgba(224, 242, 254, 0.3)',
+        ink: '#F8FAFC', muted: '#94A3B8', accent: '#38BDF8', accentRgb: '56, 189, 248',
+        solidBg: '#38BDF8', solidInk: '#082F49', dialRing: 'rgba(186, 230, 253, 0.16)',
+        shadow: '0 14px 34px rgba(0, 0, 0, 0.36)',
+
+      },
+      {
+
+        bgA: '#0C0E14', bgB: '#1B202C',
+        orb1: 'rgba(129, 140, 248, 0.26)', orb2: 'rgba(148, 163, 184, 0.2)', orb3: 'rgba(99, 102, 241, 0.16)',
+        glass: 'rgba(24, 29, 40, 0.64)', glassStrong: 'rgba(33, 40, 54, 0.84)', glassSubtle: 'rgba(24, 29, 40, 0.42)',
+        glassBorder: 'rgba(226, 232, 240, 0.16)', glassEdge: 'rgba(255, 255, 255, 0.08)', specularTop: 'rgba(255, 255, 255, 0.22)',
+        ink: '#F1F5F9', muted: '#94A3B8', accent: '#818CF8', accentRgb: '129, 140, 248',
+        solidBg: '#818CF8', solidInk: '#1E1B4B', dialRing: 'rgba(226, 232, 240, 0.14)',
+        shadow: '0 14px 36px rgba(0, 0, 0, 0.42)',
+
+      },
+      {
+
+        bgA: '#EBF6F2', bgB: '#D3EDE5',
+        orb1: 'rgba(13, 148, 136, 0.22)', orb2: 'rgba(153, 246, 228, 0.38)', orb3: 'rgba(204, 251, 241, 0.34)',
+        glass: 'rgba(255, 255, 255, 0.68)', glassStrong: 'rgba(255, 255, 255, 0.88)', glassSubtle: 'rgba(255, 255, 255, 0.44)',
+        glassBorder: 'rgba(255, 255, 255, 0.84)', glassEdge: 'rgba(19, 78, 74, 0.08)', specularTop: 'rgba(255, 255, 255, 0.92)',
+        ink: '#0F2E2B', muted: '#3D6B66', accent: '#0D9488', accentRgb: '13, 148, 136',
+        solidBg: '#0F2E2B', solidInk: '#F0FDFA', dialRing: 'rgba(19, 78, 74, 0.12)',
+        shadow: '0 12px 30px rgba(19, 78, 74, 0.06)',
+
+      },
+      {
+
+        bgA: '#171026', bgB: '#281B45',
+        orb1: 'rgba(192, 132, 252, 0.28)', orb2: 'rgba(139, 92, 246, 0.24)', orb3: 'rgba(168, 85, 247, 0.18)',
+        glass: 'rgba(38, 25, 66, 0.58)', glassStrong: 'rgba(52, 34, 88, 0.82)', glassSubtle: 'rgba(38, 25, 66, 0.38)',
+        glassBorder: 'rgba(233, 213, 255, 0.22)', glassEdge: 'rgba(255, 255, 255, 0.08)', specularTop: 'rgba(243, 232, 255, 0.28)',
+        ink: '#FAF5FF', muted: '#C4B5FD', accent: '#C084FC', accentRgb: '192, 132, 252',
+        solidBg: '#C084FC', solidInk: '#2E1065', dialRing: 'rgba(233, 213, 255, 0.16)',
+        shadow: '0 14px 36px rgba(0, 0, 0, 0.42)',
+
+      },
+      {
+
+        bgA: '#FBF5EA', bgB: '#F2E3C9',
+        orb1: 'rgba(217, 119, 6, 0.22)', orb2: 'rgba(251, 191, 36, 0.32)', orb3: 'rgba(253, 230, 138, 0.34)',
+        glass: 'rgba(255, 252, 245, 0.72)', glassStrong: 'rgba(255, 253, 248, 0.9)', glassSubtle: 'rgba(255, 252, 245, 0.46)',
+        glassBorder: 'rgba(255, 255, 255, 0.88)', glassEdge: 'rgba(69, 26, 3, 0.08)', specularTop: 'rgba(255, 255, 255, 0.95)',
+        ink: '#3B2314', muted: '#785A46', accent: '#D97706', accentRgb: '217, 119, 6',
+        solidBg: '#3B2314', solidInk: '#FFFBEB', dialRing: 'rgba(69, 26, 3, 0.12)',
+        shadow: '0 12px 30px rgba(69, 26, 3, 0.07)',
+
+      }
+    ];
+    const ICON_PATHS = {
+      layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+      spark: '<path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/>',
+      compass: '<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
+      triangle: '<polygon points="12 3 22 20 2 20 12 3"/>',
+      code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
+      book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+      bolt: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+      globe: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+      grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>',
+      play: '<polygon points="5 3 19 12 5 21 5 3"/>'
+    };
+    let audioCtx = null;
+    function playChime(freq = 680, duration = 0.09) {
+      if (!state.soundOn) return;
+      try {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new AC();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.32, now + duration);
+        gain.gain.setValueAtTime(0.032, now);
+        gain.gain.exponentialRampToValueAtTime(0.0006, now + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.01);
+      } catch (e) {}
+    }
+
+    function showToast(msg) {
+      const wrap = document.getElementById('toast-wrap');
+      const el = document.createElement('div');
+      el.className = 'toast-pill';
+      el.innerHTML = `<span style="width:7px; height:7px; border-radius:9999px; background:var(--accent);"></span><span>${esc(msg)}</span>`;
+      wrap.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(8px)';
+        el.style.transition = 'all 0.24s ease';
+        setTimeout(() => el.remove(), 250);
+      }, 2100);
+    }
+    function getSiteIconSvg(iconKey, size = 20) {
+      const path = ICON_PATHS[iconKey] || ICON_PATHS.spark;
+      return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`;
+    }
+    function applyTheme(cat) {
+      const r = document.documentElement.style;
+      r.setProperty('--bg-a', cat.bgA);
+      r.setProperty('--bg-b', cat.bgB);
+      r.setProperty('--orb-1', cat.orb1);
+      r.setProperty('--orb-2', cat.orb2);
+      r.setProperty('--orb-3', cat.orb3);
+      r.setProperty('--glass', cat.glass);
+      r.setProperty('--glass-strong', cat.glassStrong);
+      r.setProperty('--glass-subtle', cat.glassSubtle);
+      r.setProperty('--glass-border', cat.glassBorder);
+      r.setProperty('--glass-edge', cat.glassEdge);
+      r.setProperty('--specular-top', cat.specularTop);
+      r.setProperty('--ink', cat.ink);
+      r.setProperty('--muted', cat.muted);
+      r.setProperty('--accent', cat.accent);
+      r.setProperty('--accent-rgb', cat.accentRgb);
+      r.setProperty('--pill-solid-bg', cat.solidBg);
+      r.setProperty('--pill-solid-ink', cat.solidInk);
+      r.setProperty('--dial-ring', cat.dialRing);
+      r.setProperty('--card-shadow', cat.shadow);
+    }
+    function enterHub(catId, highlightId, e) {
+      const idx = Math.max(0, CATEGORIES.findIndex(c => c.id === catId));
+      const cat = CATEGORIES[idx];
+
+      state.highlightSiteId = highlightId;
+      state.favOnly = false;
+      state.filterText = '';
+      document.getElementById('hub-filter-input').value = '';
+      document.getElementById('fav-filter-btn').classList.remove('is-on');
+
+      playChime(760,.1);
+      document.getElementById('view-home').classList.add('is-hidden');
+      document.getElementById('view-hub').classList.remove('is-hidden');
+      state.view = 'hub'; owner=''; sort='默认排序';
+      selectCategory(idx, 1, true);
+
+    }
+
+    function returnToHome(e) {
+      playChime(760,.1);
+      switchLook(CATEGORIES[0]);
+      document.getElementById('view-hub').classList.add('is-hidden');
+      document.getElementById('view-home').classList.remove('is-hidden');
+      state.view = 'home'; buildCarousel();
+
+    }
+
+    /* ========================================================================
+       9. VIEW 2: LEFT SEMI-CIRCULAR DIAL & DUAL-LAYER PAGE SWITCHING FX
+       ======================================================================== */
+    function buildDialTicks() {
+      const g = document.getElementById('dial-ticks-g');
+      let svg = '';
+      for (let i = 0; i < 72; i++) {
+        const rad = (i * 5 * Math.PI) / 180;
+        const major = i % 6 === 0;
+        const r1 = major ? 190 : 200;
+        const r2 = 212;
+        const x1 = 230 + Math.cos(rad) * r1;
+        const y1 = 230 + Math.sin(rad) * r1;
+        const x2 = 230 + Math.cos(rad) * r2;
+        const y2 = 230 + Math.sin(rad) * r2;
+        svg += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke-opacity="${major ? '0.45' : '0.16'}" stroke-width="${major ? '1.4' : '0.9'}"/>`;
+      }
+      g.innerHTML = svg;
+    }
+
+    let dialNodeEls = [];
+    function buildDialNodes() {
+      const wrap = document.getElementById('dial-nodes');
+      wrap.innerHTML = '';
+      dialNodeEls = [];
+
+      CATEGORIES.forEach((cat, idx) => {
+        const btn = document.createElement('button');
+        btn.className = 'dial-node';
+        btn.innerHTML = `
+          <span class="dial-node-icon">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">${cat.iconSvg}</svg>
+          </span>
+          <span class="dial-node-label">${esc(cat.name)}</span>
+        `;
+        btn.addEventListener('click', () => {
+          const total = CATEGORIES.length;
+          let diff = idx - state.catIdx;
+          if (diff > total / 2) diff -= total;
+          if (diff < -total / 2) diff += total;
+          if (diff !== 0) stepCategory(diff);
+        });
+        wrap.appendChild(btn);
+        dialNodeEls.push(btn);
+      });
+    }
+
+    function updateDialPhysics() {
+      if (state.view !== 'hub') return;
+      const targetAngle = -state.virtualCat * (360 / CATEGORIES.length);
+      state.displayAngle += (targetAngle - state.displayAngle) * frameFraction;
+      if(Math.abs(targetAngle-state.displayAngle)<.08)state.displayAngle=targetAngle;
+
+      document.getElementById('dial-ticks-svg').style.transform = `rotate(${state.displayAngle.toFixed(2)}deg)`;
+
+      const radius = 224;
+      CATEGORIES.forEach((cat, idx) => {
+        let deg = (idx * (360 / CATEGORIES.length) + state.displayAngle) % 360;
+        if (deg > 180) deg -= 360;
+        if (deg < -180) deg += 360;
+
+        const rad = (deg * Math.PI) / 180;
+        const x = Math.cos(rad) * radius;
+        const y = Math.sin(rad) * radius;
+
+        const dist = Math.abs(deg);
+        const visible = dist < 118;
+        const scale = Math.max(0.84, 1.04 - (dist / 120) * 0.22);
+        const opacity = visible ? Math.max(0.22, 1 - (dist / 112) * 0.8) : 0;
+
+        const el = dialNodeEls[idx];
+        el.style.transform = `translate3d(${(x - 16).toFixed(1)}px, ${(y - 20).toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+        el.style.opacity = opacity.toFixed(3);
+        if(el.tabIndex!==(visible?0:-1))el.tabIndex=visible?0:-1;
+        el.style.pointerEvents=visible?'auto':'none';
+        el.classList.toggle('is-active', idx === state.catIdx);
+      });
+    }
+
+    function setTransitionMode(mode) {
+      state.transitionMode = mode;
+      document.querySelectorAll('.seg-opt').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.fx === mode);
+      });
+      playChime(740, 0.07);
+      const labels = { orbital: '旋盘切页 (Orbital Swing)', fold: '折叠扭曲 (3D Fold & Warp)', liquid: '液态涟漪 (Liquid Warp)' };
+      showToast(`已切换特效：${labels[mode]}`);
+    }
+
+    function stepCategory(delta) {
+      const total = CATEGORIES.length;
+      state.virtualCat += delta;
+      const nextIdx = ((state.catIdx + delta) % total + total) % total;
+      selectCategory(nextIdx, delta > 0 ? 1 : -1, false);
+    }
+
+    function selectCategory(idx, dir = 1, isInitial = false) {
+      state.catIdx = idx;
+      if (isInitial) {
+        state.virtualCat = idx;
+        state.displayAngle = -idx * (360 / CATEGORIES.length);
+      }
+
+      const cat = CATEGORIES[idx];
+      switchLook(cat);
+
+      document.getElementById('dial-core-num').textContent = cat.num;
+      document.getElementById('dial-core-theme').textContent = cat.themeEn;
+      document.getElementById('top-cat-badge').textContent = `${cat.num} · ${cat.name} · ${cat.themeZh}`;
+
+
+      const currentLayer = document.getElementById('active-stage-layer');
+
+      // 只保留当前分类；快速切换时取消旧动画，不叠加离场副本。
+      currentLayer.className='stage-layer incoming-layer';
+      currentLayer.innerHTML=buildStageHTML(cat);
+      currentLayer.scrollTop=0;
+      if(!isInitial && !reduced){
+        playChime(dir>0?640:720,.09);
+        const next='fx-'+state.transitionMode+'-in-'+(dir>0?'next':'prev');
+        requestAnimationFrame(()=>{
+          if(state.catIdx===idx && state.view==='hub')currentLayer.classList.add(next);
+        });
+      }
+    }
+    let hoverId=0,hovered;
+    function handleCardHover(e,el){
+      hovered=el;
+      if(hoverId)return;
+      hoverId=requestAnimationFrame(()=>{
+        hoverId=0;
+        if(hovered!==el||!el.isConnected)return;
+        const r=el.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+        el.style.setProperty('--mx',x+'px');el.style.setProperty('--my',y+'px');
+        el.style.transform='perspective(900px) translateY(-10px) scale(1.018) rotateX('+((.5-y/r.height)*7)+'deg) rotateY('+((x/r.width-.5)*7)+'deg)';
+      });
+    }
+    function resetCardHover(el){hovered=null;cancelAnimationFrame(hoverId);hoverId=0;el.style.transform=''}
+    const cStage=document.getElementById('carousel-stage');
+    cStage.addEventListener('pointerdown',e=>{
+      if(!e.isPrimary||e.button!==0||slides.length<2)return;
+      state.cDragging=true;state.cDragMoved=false;state.cDragStartX=e.clientX;state.cDragStartOffset=state.cOffset;
+    });
+    cStage.addEventListener('pointermove',e=>{
+      if(!state.cDragging||!e.isPrimary)return;
+      const dx=e.clientX-state.cDragStartX;
+      if(!state.cDragMoved&&Math.abs(dx)<5)return;
+      if(!state.cDragMoved)cStage.setPointerCapture(e.pointerId);
+      state.cDragMoved=true;state.cOffset=state.cDragStartOffset+dx*1.1;
+      requestFrame();
+    });
+    function endDrag(e){
+      if(!state.cDragging||!e.isPrimary)return;
+      state.cDragging=false;
+      if(state.cDragMoved){
+        pos=-state.cOffset/(innerWidth<600?245:253);target=Math.round(pos);
+        setTimeout(()=>{state.cDragMoved=false},40);
+      }
+      requestFrame();
+    }
+    window.addEventListener('pointerup',endDrag);window.addEventListener('pointercancel',endDrag);
+
+    // View 2: Debounced Mouse Wheel over Dial Area (1 step per notch)
+    const dialColumn = document.querySelector('.dial-column');
+    dialColumn.addEventListener('wheel', (e) => {
+      if (state.view !== 'hub') return;
+      if (panel.open) return;
+      if (state.wheelLocked || Math.abs(e.deltaY) < 12) return;
+      state.wheelLocked = true;
+      stepCategory(e.deltaY > 0 ? 1 : -1);
+      setTimeout(() => { state.wheelLocked = false; }, 420);
+    }, { passive: true });
+
+    // View 2: Vertical Drag on Dial
+    const dialShell = document.getElementById('dial-shell');
+    let dDrag = false, dY = 0;
+    dialShell.addEventListener('mousedown', (e) => { dDrag = true; dY = e.clientY; });
+    window.addEventListener('mousemove', (e) => {
+      if (!dDrag) return;
+      const dy = e.clientY - dY;
+      if (Math.abs(dy) > 46) {
+        stepCategory(dy > 0 ? -1 : 1);
+        dY = e.clientY;
+      }
+    });
+    window.addEventListener('mouseup', () => { dDrag = false; });
+
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],panel=$('#panel');
+const esc=x=>String(x??'').replace(/[&<>"']/g,a=>'&#'+a.charCodeAt(0)+';'),pad=n=>String(n).padStart(2,'0');
+const state={view:'home',soundOn:false,transitionMode:'orbital',catIdx:0,virtualCat:0,displayAngle:0,wheelLocked:false,favOnly:false,filterText:'',highlightSiteId:null,cDragging:false,cDragMoved:false,cVelocity:0,cOffset:0};
+const icon=(k,n=18)=>getSiteIconSvg(k,n);
+for(const [k,d] of Object.entries({add:'M12 4v16M4 12h16',network:'M5 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6M12 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6M5 8v4h14V8M12 12v4',settings:'M3 6h4m4 0h10M3 18h10m4 0h4M11 6a2 2 0 1 0-4 0 2 2 0 1 0 4 0M17 18a2 2 0 1 0-4 0 2 2 0 1 0 4 0',branch:'M6 7v10M8 18c8 0 10-5 10-11M8.5 5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M8.5 19a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M20.5 5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',star:'M12 2 15 9 22 10 17 15 18 22 12 18 6 22 7 15 2 10 9 9Z',copy:'M9 9h12v12H9zM4 16V4h12',stats:'M4 20V9m8 11V3m8 17v-7',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 6v6l4 2',arrow:'M5 12h14m-6-6 6 6-6 6',close:'M6 6l12 12M6 18 18 6',mail:'M2 5h20v14H2zM2 5l10 8L22 5',pen:'m4 15 12-12 5 5L9 20l-6 1zM13 6l5 5',cloud:'M7 18a5 5 0 1 1 0-10 6 6 0 0 1 11 2 4 4 0 0 1 0 8z',db:'M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0M3 6v12a9 3 0 0 0 18 0V6M3 12a9 3 0 0 0 18 0',folder:'M3 5h7l2 3h9v12H3z',hot:'M12 2c2 7-5 7-3 12-2 0-3-2-3-4-5 8 2 12 6 12 7 0 12-8 5-15 1 4-1 5-1 5C17 7 14 3 12 2z'}))ICON_PATHS[k]=`<path d="${d}"/>`;
+const sections=[['研发工具','DEVELOPMENT','code','代码、需求、构建与发布'],['办公协作','WORKSPACE','book','文档、会议与团队协同'],['数据分析','ANALYTICS','stats','业务报表与数据资产'],['设计资源','DESIGN','pen','规范、素材与设计协作'],['基础服务','SERVICES','cloud','公共资源与内部服务'],['未分类','INBOX','folder','等待整理的网站']];
+let CATEGORIES=sections.map(([name,en,i,desc],k)=>({...PALETTES[k],name,en,desc,id:k,num:pad(k+1),themeZh:'团队目录',themeEn:en,iconSvg:ICON_PATHS[i]}));
+const tones=['#2c65e4','#158170','#7950d7','#cc5c29','#117eac','#be486a','#5462bd','#268b91'];
+const people=['林澈','陈一','许宁','陆川','沈青','孟然'];
+const fixtures=[
+ ['项目看板','192.0.2.18:8080',0,'layers',0,1,'需求规划、迭代进度与缺陷跟踪','xiangmukanban xmkb',962],
+ ['团队知识库','wiki.example.com',1,'book',1,2,'查阅团队手册、业务规范与项目经验','tuanduizhishiku tdzsk',875],
+ ['代码仓库','git.example.com',0,'branch',3,0,'Git 代码托管、合并请求与代码评审','daimacangku dmck gitlab',784],
+ ['接口文档','api.example.com',0,'code',2,0,'服务接口定义、参数说明和调用示例','jiekouwendang jkwd',652],
+ ['经营看板','bi.example.com',2,'stats',4,4,'查看业务指标和每日经营报表','jingyingkanban jykb',570],
+ ['协作文档','docs.example.com',1,'pen',0,2,'共同编辑项目文档与会议纪要','xiezuowendang xzwd',485],
+ ['企业邮箱','mail.example.com',1,'mail',5,2,'内部邮件收发与团队通讯录','qiyeyouxiang qyyx',450],
+ ['设计规范','design.example.com',3,'grid',2,5,'查阅设计组件、色板与使用规范','shejiguifan sjgf',439],
+ ['团队云盘','drive.example.com',4,'cloud',0,3,'共享项目资料与团队文件','tuanduiyunpan tdyp',395],
+ ['构建中心','192.0.2.27:9100',0,'box',7,3,'自动构建任务与版本发布记录','goujianzhongxin gjzx',320],
+ ['会议预约','meet.example.com',1,'clock',6,1,'查询空闲会议室与预约时段','huiyiyuyue hyyy',275],
+ ['需求中心','roadmap.example.com',0,'compass',6,1,'产品路线、需求池与排期','xuqiuzhongxin xqzx',230],
+ ['测试平台','qa.example.com',0,'bolt',4,1,'管理测试计划、用例与回归结果','ceshipingtai cspt',214],
+ ['数据平台','192.0.2.42:8080',2,'db',6,4,'共享数据集及指标口径','shujupingtai sjpt',201],
+ ['素材中心','assets.example.com',3,'layers',5,5,'品牌素材和插图资源','sucaizhongxin sczx',166],
+ ['资源中心','192.0.2.71:9200',4,'grid',1,3,'设备资源与服务申请','ziyuanzhongxin zyzx',145],
+ ['白板','board.example.com',5,'pen',2,2,'讨论草稿与灵感记录','baiban bb',92],
+ ['周报中心','weekly.example.com',2,'book',0,4,'每周业务简报与复盘记录','zhoubaozhongxin zbzx',62],
+ ['原型评审','review.example.com',3,'spark',3,5,'查看原型与设计评审意见','yuanxingpingshen yxps',56],
+ ['协作日历','cal.example.com',1,'grid',4,2,'团队日程与项目节点','xiezuorili xzrl',42],
+ ['服务申请','request.example.com',4,'folder',7,3,'内部服务单与进度查询','fuwushenqing fwsq',26],
+ ['共享模板','templates.example.com',5,'layers',5,2,'待归档的业务模板','gongxiangmuban gxmb',12]
+];
+ICON_PATHS.box='<path d="M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10"/>';
+let seq=0;
+const formatURL=raw=>{try{const s=raw.trim(),u=new URL(/^https?:\/\//i.test(s)?s:'https://'+s);if(!u.hostname||u.username||u.password||/\s/.test(s)||(/:\/\//.test(s)&&!/^https?:\/\//i.test(s)))return '';return u.href}catch{return ''}};
+const domain=url=>url.replace(/^https?:\/\//,'').replace(/^([^/]+)\/$/,'$1');
+function fromRow([name,host,cat,ic,tone,p,desc,py,h]){let id=seq++;return {id,name,url:formatURL(host),cat,ic,tone,person:people[p],contact:`team${p+1}@example.com`,desc,py,h,fav:[0,1,2,4,5,8].includes(id),local:Math.max(0,13-(id*5%17)),demo:true,pin:id===0,updated:id}}
+let SITES=fixtures.map(fromRow),recent=[2,13,11,1,0,8,5,3],stream=0,sort='默认排序',owner='',picked=new Set(),batch=false,look='按分类',density='卡片',hits=[],active=-1,selectedId=0,trail=0;
+const by=id=>SITES.find(s=>s.id===id),live=()=>SITES.filter(s=>!s.trash),cats=(k,all=false)=>(all?'<option value="-1">全部分类</option>':'')+CATEGORIES.map(c=>`<option value="${c.id}" ${k===c.id?'selected':''}>${esc(c.name)}</option>`).join('');
+const glyph=(s,size=21)=>`<span class="glyph" style="--tone:${tones[s.tone]}">${icon(s.ic,size)}</span>`;
+const button=(name,action,solid=false)=>`<button type="button" class="pill-btn ${solid?'solid':''}" onclick="${action}">${name}</button>`;
+const small=(name,action)=>`<button type="button" class="mini" onclick="${action}">${name}</button>`;
+const action=(name,ic,run,cls='')=>`<button class="micro-pill-act ${cls}" type="button" title="${esc(name)}" aria-label="${esc(name)}" onclick="event.stopPropagation();${run}">${icon(ic,16)}</button>`;
+function tools(home){return `<button class="pill-btn disco" onclick="discovery()" aria-label="局域网扫描添加网站" title="局域网扫描添加网站">${icon('network')}<span>局域网扫描<span class="long">添加网站</span></span></button><button class="pill-btn add" title="添加网站" aria-label="添加网站" onclick="editor()">${icon('add')}<span>添加网站</span></button><button class="pill-btn more" title="管理中心" aria-label="管理中心" onclick="manage()">${icon('settings')}</button>`+(home?button('网站目录 '+icon('arrow',15),'enterHub(0,null,event)',true):'')}
+$('#home-tools').innerHTML=tools(true);$('#hub-tools').innerHTML=tools(false);$('#scope').innerHTML=cats(-1,true);
+const dock=$('.preview-dock');$('#dock-cta').outerHTML='<div id="dock-actions"></div>';
+const streams=[['团队热门','hot'],['我的收藏','star'],['最近访问','clock'],['常用网站','bolt'],['最近添加','add']];
+function ordered(){let rows=live();if(stream===0)return rows.sort((a,b)=>b.h-a.h).slice(0,10);if(stream===1)return rows.filter(s=>s.fav);if(stream===2)return recent.map(by).filter(s=>s&&!s.trash);if(stream===3)return rows.filter(s=>s.local).sort((a,b)=>b.local-a.local).slice(0,10);return rows.sort((a,b)=>b.id-a.id).slice(0,10)}
+let slides=[],target=0,pos=0,lastPos=Infinity,autoplay=false;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function buildCarousel(){
+ const rows=ordered();target=pos=0;lastPos=Infinity;state.cOffset=0;state.cVelocity=0;
+ $('#streams').innerHTML=streams.map(([name,ic],i)=>`<button aria-pressed="${stream===i}" onclick="stream=${i};buildCarousel()">${icon(ic,15)}${name}</button>`).join('');
+ $('#figures').textContent=`今日访问 ${326+trail}　·　累计访问 ${(28614+trail).toLocaleString('en-US')}`;
+ $('#carousel-track').innerHTML=rows.map((s,i)=>`<button class="stadium-card" title="查看${esc(s.name)}所在分类" aria-label="${esc(s.name)}" data-id="${s.id}"><div class="lineup"><span class="badgeNo">${pad(i+1)}</span><span class="pill-badge">${esc(CATEGORIES[s.cat].name)}</span></div>${glyph(s,30)}<div><h3 class="crop">${esc(s.name)}</h3><div class="addr crop">${esc(domain(s.url))}</div></div><div class="desc">${esc(s.desc||'暂无描述')}</div></button>`).join('')||'<div class="blank" style="height:100%">暂无网站 '+button('浏览目录','enterHub(0,null,event)')+'</div>';
+ slides=$$('.stadium-card');slides.forEach((el,k)=>{const s=rows[k];el.onclick=e=>{if(!state.cDragMoved)enterHub(s.cat,s.id,e)};el.onmouseenter=()=>{if(!state.cDragging&&pos===target&&selectedId!==s.id)preview(s)};el.onfocus=()=>preview(s)});
+ $$('.carousel-nav-btn').forEach(b=>b.hidden=rows.length<2);dock.hidden=!rows.length;if(rows.length)preview(rows[0]);positionSlides(true);
+}
+function preview(s){if(!s)return;selectedId=s.id;$('#dock-name').textContent=s.name;$('#dock-desc').textContent=`${s.person||'未指定维护人'}　·　${s.desc||'暂无描述'}`;$('#dock-cat').textContent=CATEGORIES[s.cat].name;$('#dock-icon').innerHTML=glyph(s);$('#dock-domain').textContent=domain(s.url);$('#dock-actions').innerHTML=action(s.fav?'取消收藏':'收藏','star',`favorite(${s.id})`,s.fav?'is-fav':'')+button('查看分类 '+icon('arrow',14),`enterHub(${s.cat},${s.id},event)`,true)}
+function positionSlides(force=false){if(!slides.length||state.view!=='home')return;const step=innerWidth<600?245:253,n=slides.length;
+ if(state.cDragging){pos=target=-state.cOffset/step}else{pos+=(target-pos)*frameFraction;if(Math.abs(pos-target)<.001)pos=target;state.cOffset=-pos*step}
+ if(!force&&lastPos===pos)return;lastPos=pos;const w=innerWidth,mid=Math.round(pos);
+ slides.forEach((el,i)=>{let dx=i-pos;if(n>1)dx-=n*Math.floor((dx+n/2)/n);const x=dx*step,t=Math.max(-1,Math.min(1,x/(w*.55))),z=155*t*t-70;let focused=i===((mid%n)+n)%n;const hidden=Math.abs(x)>w/2+170;
+ if(el.hidden!==hidden)el.hidden=hidden;
+ if(hidden)return;
+ el.style.transform=`translate3d(${(w/2-116+x).toFixed(2)}px,0,${z.toFixed(1)}px) rotateY(${(-t*30).toFixed(1)}deg)`;const tab=Math.abs(x)<w/2?0:-1;if(el.tabIndex!==tab)el.tabIndex=tab;el.classList.toggle('focused',focused);if(focused&&!force&&+el.dataset.id!==selectedId)preview(by(+el.dataset.id))})}
+function nudgeCarousel(dir){if(slides.length<2)return;target=Math.round(target)-dir;requestFrame();playChime(650,.08)}
+function resetHome(){stream=0;$('#scope').value=-1;closeSearch();buildCarousel()}
+function switchLook(cat){applyTheme(look==='浅色'?PALETTES[0]:look==='深色'?PALETTES[2]:cat);document.documentElement.style.colorScheme=getComputedStyle(document.documentElement).getPropertyValue('--ink').trim().toLowerCase().startsWith('#f')?'dark':'light'}
+const qs=$('#home-search-input'),drop=$('#home-search-dropdown'),filter=$('#hub-filter-input');
+const words=q=>q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+function match(s,q){const text=[s.name,s.url,s.desc,s.person,s.contact,s.py,CATEGORIES[s.cat].name].join(' ').toLowerCase();return words(q).every(k=>text.includes(k))}
+function highlight(text,q){let a=words(q);if(!a.length)return esc(text);const re=new RegExp('('+a.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','gi');return String(text).split(re).map((v,i)=>i%2?`<mark>${esc(v)}</mark>`:esc(v)).join('')}
+function searchFocus(){qs.focus();find()}
+function closeSearch(){drop.classList.remove('open');qs.value='';qs.blur();active=-1}
+function find(){let k=+$('#scope').value,q=qs.value;hits=live().filter(s=>(k<0||s.cat===k)&&match(s,q));active=-1;drop.classList.add('open');drop.innerHTML=`<div class="hits">${hits.length} 个网站　·　↑ ↓ 选择，回车查看</div>`+hits.map((s,i)=>`<button class="result" onclick="jump(${i})">${glyph(s)}<span><b>${highlight(s.name,q)}</b><small>${CATEGORIES[s.cat].name} · ${highlight(s.person||'未指定',q)}</small></span><span class="addr">${highlight(domain(s.url),q)}</span>${icon('arrow',15)}</button>`).join('')+(!hits.length?'<div class="blank">未找到匹配网站 '+button('手动添加','editor()')+'</div>':'')}
+function jump(i){let s=hits[i];if(!s)return;closeSearch();enterHub(s.cat,s.id)}
+qs.onfocus=find;qs.oninput=find;$('#scope').onchange=searchFocus;
+qs.onkeydown=e=>{if(e.isComposing)return;if(e.key==='Enter')jump(Math.max(0,active));else if(['ArrowUp','ArrowDown'].includes(e.key)&&hits.length){e.preventDefault();active=(active+(e.key==='ArrowUp'?(active<0?0:-1):1)+hits.length)%hits.length;$$('.result').forEach((el,i)=>el.classList.toggle('active',active===i));$$('.result')[active].scrollIntoView({block:'nearest'})}};
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.home-search-wrap'))drop.classList.remove('open')});
+function refreshCurrentStage(){if(state.view==='hub')$('#active-stage-layer').innerHTML=buildStageHTML(CATEGORIES[state.catIdx]);else buildCarousel()}
+function toggleFavOnly(){state.favOnly=!state.favOnly;$('#fav-filter-btn').classList.toggle('is-on',state.favOnly);$('#fav-filter-btn').textContent=state.favOnly?'★ 仅看收藏':'☆ 仅看收藏';refreshCurrentStage()}
+function favorite(id){let s=by(id);s.fav=!s.fav;if(state.view==='home'&&stream!==1)preview(s);else refreshCurrentStage();showToast(s.fav?'已加入我的收藏':'已取消收藏')}
+async function copyText(value){try{await navigator.clipboard.writeText(value);showToast('已复制到剪贴板')}catch{popup('复制内容',`<p class="addr">${esc(value)}</p>`)}}
+function filtered(){let list=live().filter(s=>s.cat===state.catIdx&&(!state.favOnly||s.fav)&&(!owner||s.person===owner)&&match(s,state.filterText));let fn={'名称排序':(a,b)=>a.name.localeCompare(b.name,'zh-CN'),'最新添加':(a,b)=>b.id-a.id,'最近更新':(a,b)=>b.updated-a.updated,'访问次数':(a,b)=>b.h-a.h,'最近访问':(a,b)=>(recent.indexOf(a.id)+1||999)-(recent.indexOf(b.id)+1||999)}[sort];return list.sort((a,b)=>Number(b.pin)-Number(a.pin)||(fn?fn(a,b):0))}
+function buildStageHTML(cat){
+ $('#compactNav').innerHTML=CATEGORIES.map(c=>`<button class="mini ${cat.id===c.id?'on':''}" onclick="stepCategory(${c.id-cat.id})">${esc(c.name)}</button>`).join('');
+ const list=filtered(),q=state.filterText;
+ const options=(items,selected)=>items.map(x=>`<option ${x===selected?'selected':''}>${esc(x)}</option>`).join('');
+ const cards=list.map(s=>`<article class="site-rect-card ${density==='紧凑'?'condensed':''} ${s.id===state.highlightSiteId?'is-highlighted':''} ${picked.has(s.id)?'chosen':''}" onmousemove="if(!reduced) handleCardHover(event,this)" onmouseleave="resetCardHover(this)" onclick="${batch?'checkItem':'detail'}(${s.id})" tabindex="0" onkeydown="if(event.key==='Enter'&&event.target===this)this.click()"><div class="rect-top-row"><div class="rect-identity">${glyph(s)}<div class="rect-title-wrap"><div class="rect-name crop">${highlight(s.name,q)}</div><div class="rect-domain crop" title="${esc(s.url)}">${highlight(domain(s.url),q)}</div></div></div><div class="capsule-actions">${batch?`<b>${picked.has(s.id)?'☑':'□'}</b>`:action(s.fav?'取消收藏':'收藏','star',`favorite(${s.id})`,s.fav?'is-fav':'')+action('复制网址','copy',`copyText(by(${s.id}).url)`)}</div></div><p class="rect-desc">${highlight(s.desc||'暂无描述',q)}</p><div class="rect-bottom-row"><span>${s.pin?'<b class="pin">置顶　</b>':''}${highlight(s.person||'未填写维护人',q)}</span><span class="rect-visit-pill">${batch?'选择':'详情 ↗'}</span></div></article>`).join('');
+ return `<div class="stage-header"><div><h2 class="stage-title">${esc(cat.name)} <span class="pill-badge">${list.length} 个网站</span></h2><p class="muted">${esc(cat.desc)}</p></div><div class="pills"><select id="resp" class="mini" aria-label="维护人" onchange="owner=this.value;refreshCurrentStage()"><option value="">全部维护人</option>${options([...new Set(live().map(s=>s.person).filter(Boolean))],owner)}</select><select id="sorting" class="mini" aria-label="排序" onchange="sort=this.value;refreshCurrentStage()">${options(['默认排序','名称排序','最新添加','最近更新','访问次数','最近访问'],sort)}</select>${small(batch?'退出批量':'批量管理','batch=!batch;picked.clear();refreshCurrentStage()')}</div></div>${batch?`<div class="batch pills"><span class="muted">已选 ${picked.size} 个</span>${small('全选','filtered().forEach(s=>picked.add(s.id));refreshCurrentStage()')}${small('反选','invert()')}${small('移动分类','moveItems()')}${small('加入收藏','markBatch()')}${small('删除','removeItems()')}</div>`:''}<div class="capsule-grid ${density==='列表'?'asList':''}">${cards||'<div class="blank" style="grid-column:1/-1">此分类暂无匹配网站 '+button('添加网站','editor()')+'</div>'}</div>`}
+filter.oninput=()=>{state.filterText=filter.value;picked.clear();refreshCurrentStage()};
+function popup(title,content,wide=false){drop.classList.remove('open');panel.classList.toggle('wide',wide);panel.innerHTML=`<div class="lineup"><h2 id="panelTitle">${esc(title)}</h2>${action('关闭','close','panel.close()')}</div>${content}`;if(!panel.open)panel.showModal();panel.scrollTop=0}
+const actions=html=>`<div class="actions">${button('取消','panel.close()')}${html}</div>`;
+function detail(id){const s=by(id);popup(s.name,`<div class="row">${glyph(s)}<div style="min-width:0"><p class="muted">${CATEGORIES[s.cat].name}　·　${s.demo?'示例网站':'本次添加'}</p><p class="addr">${esc(s.url)}</p></div></div><p class="help">${esc(s.desc||'暂无描述')}</p><div class="msg">维护责任人　${esc(s.person||'未填写')}<br>联系方式　${esc(s.contact||'未填写')}</div><div class="pills">${small('复制网址',`copyText(by(${id}).url)`)}${small(s.pin?'取消置顶':'置顶',`by(${id}).pin=!by(${id}).pin;panel.close();refreshCurrentStage()`)}${small('编辑',`editor(${id})`)}${small('删除',`removeItems([${id}])`)}</div><div class="actions">${button(s.demo?'模拟访问 ↗':'打开网站 ↗',`visit(${id})`,true)}</div>`)}
+function visit(id){let s=by(id);if(!s.demo)window.open(s.url,'_blank','noopener,noreferrer');recent=[id,...recent.filter(x=>x!==id)].slice(0,20);if(!s.last||Date.now()-s.last>30000){s.last=Date.now();s.h++;s.local++;trail++}panel.close();refreshCurrentStage();if(s.demo)showToast('示例访问已记录，未连接真实网站')}
+function checkItem(id){picked.has(id)?picked.delete(id):picked.add(id);refreshCurrentStage()}
+function invert(){for(const s of filtered())picked.has(s.id)?picked.delete(s.id):picked.add(s.id);refreshCurrentStage()}
+function endBatch(){batch=false;picked.clear();panel.close();refreshCurrentStage()}
+function markBatch(){if(!picked.size)return showToast('请先选择网站');picked.forEach(id=>by(id).fav=true);endBatch()}
+function moveItems(){if(!picked.size)return showToast('请先选择网站');popup('移动分类',`<label class="field">目标分类<select class="modal-pill-input" id="move">${cats(state.catIdx)}</select></label>${actions(button('移动','doMove()',true))}`)}
+function doMove(){picked.forEach(id=>by(id).cat=+$('#move').value);endBatch()}
+let removing=[];
+function removeItems(ids=[...picked]){if(!ids.length)return showToast('请先选择网站');removing=ids;popup('移入回收站',`<p class="help">将移除 ${ids.length} 个网站。可在回收站恢复，演示数据仅保留到本页刷新。</p>`+actions(button('确认删除','confirmRemove()',true)))}
+function confirmRemove(){removing.forEach(id=>by(id).trash=true);endBatch();showToast('已移入回收站')}
+function restore(id){by(id).trash=false;refreshCurrentStage();manage(1)}
+function value(id){return $('#'+id).value.trim()}
+const field=(title,id,v='',wide=false,ph='')=>`<label class="${wide?'full':''}">${title}<input id="${id}" class="modal-pill-input" value="${esc(v)}" placeholder="${esc(ph)}" maxlength="250"></label>`;
+function editor(id=-1){let s=by(id)||{};popup(id<0?'添加网站':'编辑网站',`<form id="edit" onsubmit="saveEntry(event,${id})">${id<0?entryTabs(0):''}<div class="fields">${field('网站地址 *','url',s.url,true,'域名或 IP 地址与端口')}${field('网站名称','name',s.name,false,'默认使用地址')}<label>所属分类<select class="modal-pill-input" id="cat">${cats(s.cat??(state.view==='hub'?state.catIdx:5))}</select></label>${field('网站描述','desc',s.desc,true)}${field('维护责任人','person',s.person)}${field('联系方式','contact',s.contact)}</div><div id="feedback" class="msg"></div><p class="help">此原型使用本地图标，不向目标网址请求信息。</p>${actions('<button type="submit" class="pill-btn solid">保存网站</button>')}</form>`)}
+function item(url,cat){return {id:seq++,url,cat,name:domain(url),desc:'',person:'',contact:'',ic:'globe',tone:cat%8,py:'',fav:false,local:0,h:0,updated:Date.now(),demo:/\.example\.(com|org|net)$|^(192\.0\.2|198\.51\.100|203\.0\.113)\./.test(new URL(url).hostname)}}
+function saveEntry(e,id){e.preventDefault();let url=formatURL(value('url')),cat=+value('cat'),s=by(id),err=$('#feedback');if(!url)return err.textContent='请填写有效的 HTTP 或 HTTPS 网址';let dupe=SITES.find(x=>x.url===url&&x.id!==id);if(dupe){err.innerHTML=dupe.trash?`此网站在回收站中。 ${small('恢复',`restore(${dupe.id})`)}`:`此网站已收录。 ${small('查看原条目',`detail(${dupe.id})`)}`;return}const data=item(url,cat);if(!s){s=data;SITES.push(s)}Object.assign(s,{name:value('name')||domain(url),url,cat,desc:value('desc'),person:value('person'),contact:value('contact'),demo:data.demo,updated:Date.now()});panel.close();reveal(s);showToast('网站已保存')}
+function reveal(s){picked.clear();batch=false;owner='';sort='最新添加';state.favOnly=false;$('#fav-filter-btn').classList.remove('is-on');$('#fav-filter-btn').textContent='☆ 仅看收藏';state.filterText=filter.value='';if(state.view==='home'){stream=4;buildCarousel()}else{state.highlightSiteId=s.id;selectCategory(s.cat,1,true);$('#active-stage-layer').scrollTop=0}}
+function entryTabs(n){return `<div class="tabs">${['单个添加','批量粘贴','局域网扫描'].map((t,i)=>`<button type="button" class="${n===i?'on':''}" onclick="${['editor()','pasteBox()','discovery()'][i]}">${t}</button>`).join('')}</div>`}
+function pasteBox(){popup('批量添加网站',entryTabs(1)+`<div class="fields"><label class="full">每行一个网址<textarea class="modal-pill-input" id="paste" placeholder="guide.example.com&#10;forum.example.com"></textarea></label><label class="full">批量设置分类<select class="modal-pill-input" id="cat">${cats(5)}</select></label></div><div class="msg" id="feedback"></div>`+actions(button('预览','pastePreview()',true)))}
+let records=[],tab=0,source=0,skipped=0;
+function pastePreview(){const seen=new Set();records=[];skipped=0;for(const line of value('paste').split(/\n/).filter(x=>x.trim())){const u=formatURL(line);if(!u||seen.has(u)){skipped++;continue}seen.add(u);records.push({...item(u,+value('cat')),type:'手动导入',checked:true})}if(!records.length){$('#feedback').textContent='没有可导入的网址，请检查格式。';return}source=-1;tab=0;inventory()}
+const samples=[['192.0.2.0/24',[[0,'项目协作'],[9,'持续集成'],[13,'数据服务'],[15,'资源管理'],['技术手册','192.0.2.83',1,'知识管理','book'],['报表中心','192.0.2.88',2,'数据报表','stats'],['协作白板','192.0.2.96',1,'协作工具','pen']]],['198.51.100.0/24',[['设计图库','198.51.100.17',3,'设计资源','grid'],['内部工具箱','198.51.100.25',5,'未知类型','box']]],['203.0.113.0/24',[]]];
+function discovery(i=0){source=i;tab=skipped=0;records=samples[i][1].map(([n,u,k,type,ic])=>typeof n==='number'?{...fromRow(fixtures[n]),type:u}:{...item(formatURL(u),k),name:n,type,ic,desc:type,demo:true});inventory()}
+const duplicate=r=>SITES.find(x=>x.url===r.url),fresh=()=>records.filter(r=>!duplicate(r)),selected=()=>fresh().filter(r=>r.checked);
+function inventory(){const demo=source>=0,open=fresh().length,done=records.filter(r=>{const s=duplicate(r);return s&&!s.trash}).length;
+ const rows=records.map((r,i)=>{const s=duplicate(r);if((tab===1&&s)||(tab===2&&(!s||s.trash)))return '';return `<div class="record ${s?'done':''}"><input type="checkbox" id="rec${i}" aria-label="${esc(r.name)}" ${s?'disabled':r.checked?'checked':''} onchange="records[${i}].checked=this.checked;updateNumber()"><label for="rec${i}"><b>${esc(s?.name||r.name)}</b><small class="addr">${esc(domain(r.url))}</small></label><span class="kind">${r.type}</span><span>${s?CATEGORIES[s.cat].name:`<select id="recCat${i}" class="mini" aria-label="${esc(r.name)}推荐分类" onchange="records[${i}].cat=+this.value">${cats(r.cat)}</select>`}</span><span>${s?s.trash?small('恢复',`by(${s.id}).trash=false;refreshCurrentStage();inventory()`):'已收录':'未收录'}</span></div>`}).join('');
+ popup(demo?'局域网扫描添加网站':'确认批量导入',entryTabs(demo?2:1)+(demo?`<div class="msg">离线演示 · 仅查看预置的网站清单，不会发起实际网络扫描。</div><label class="fieldline">示例网段 <select id="scopeDemo" class="mini" style="max-width:210px" onchange="discovery(+this.value)">${samples.map(([k],i)=>`<option value="${i}" ${i===source?'selected':''}>${k}</option>`).join('')}</select></label>`:`<p class="help">已跳过 ${skipped} 条格式无效或同批重复的网址。已收录网站不会重复添加。</p>`)+`<div class="toolbar"><div class="pills">${['全部 '+records.length,'未收录 '+open,'已收录 '+done].map((v,j)=>`<button class="mini ${tab===j?'on':''}" onclick="tab=${j};inventory()">${v}</button>`).join('')}</div>${open&&tab!==2?'<button class="link" id="allNew" onclick="const rows=fresh(),v=rows.some(x=>!x.checked);rows.forEach(x=>x.checked=v);inventory()">全选未收录</button>':''}</div><div class="record headrow"><span></span><span>网站与地址</span><span>网站类型</span><span>所属或推荐分类</span><span>收录状态</span></div><div class="inventory">${rows||'<div class="blank">没有符合条件的网站</div>'}</div><div class="lineup bottom"><span class="muted" id="total" aria-live="polite"></span><div class="row">${button('取消','panel.close()')}<button class="pill-btn solid" id="collect" onclick="collect()">确认收录</button></div></div>`,true);updateNumber()}
+function updateNumber(){const n=selected().length;$('#total').textContent='已选 '+n+' 个网站';$('#collect').disabled=!n;if($('#allNew'))$('#allNew').textContent=fresh().length===n?'取消全选':'全选未收录'}
+function collect(){const rows=selected();if(!rows.length)return;for(const r of rows)SITES.push({...r,id:seq++,fav:false});reveal(SITES.at(-1));inventory();$('#total').textContent=`成功收录 ${rows.length} 个网站`;$('#collect').previousElementSibling.textContent='完成'}
+
+
+let backups=[],range=1;
+const modes=(choices,now,fn)=>`<div class="tabs">${choices.map((t,i)=>`<button class="${i===now?'on':''}" onclick="${fn(i)}">${t}</button>`).join('')}</div>`;
+function manage(k=0){
+ const names=['显示偏好','回收站','访问统计','分类管理','备份恢复'];let body=modes(names,k,i=>`manage(${i})`);
+ if(!k){body+='<h3>主题</h3>'+modes(['按分类','浅色','深色'],['按分类','浅色','深色'].indexOf(look),i=>`look=['按分类','浅色','深色'][${i}];switchLook(CATEGORIES[state.view==='home'?0:state.catIdx]);manage()`);
+ body+='<h3>分类切换效果</h3>'+modes(['旋盘切页','折叠扭曲','液态涟漪'],['orbital','fold','liquid'].indexOf(state.transitionMode),i=>`state.transitionMode=['orbital','fold','liquid'][${i}];manage()`);
+ body+='<h3>网站目录</h3>'+modes(['卡片','列表','紧凑'],['卡片','列表','紧凑'].indexOf(density),i=>`density=['卡片','列表','紧凑'][${i}];refreshCurrentStage();manage()`);
+ body+=`<div class="pills">${small((state.soundOn?'关闭':'开启')+'切换音效','state.soundOn=!state.soundOn;playChime();manage()')}${small((autoplay?'关闭':'开启')+'自动轮播','togglePlay();manage()')}</div><p class="help">按 / 搜索，方向键切换卡片或分类。所有示例更改仅保留在当前页面，刷新恢复初始内容。</p>`}
+ if(k===1){body+='<p class="help">保留期为 7 天。原型仅演示本次操作的恢复流程。</p>'+ (SITES.filter(s=>s.trash).map(s=>`<div class="item row">${glyph(s)}<span class="grow">${esc(s.name)}<br><small>${esc(CATEGORIES[s.cat].name)}</small></span>${small('恢复',`restore(${s.id})`)}</div>`).join('')||'<div class="blank">回收站为空</div>')}
+ if(k===2){body+=`<p class="help">示例数据 · 访问次数按网站汇总</p><div class="kpis">${[['网站',live().length],['分类',CATEGORIES.length],['今日访问',326+trail],['累计访问',(28614+trail).toLocaleString('en-US')]].map(([n,v])=>`<span>${n}<strong>${v}</strong></span>`).join('')}</div><h3>团队热门</h3>`+modes(['今日','近 7 天','近 30 天','全部'],range,i=>`range=${i};manage(2)`);
+ const ranked=live().map(s=>[s,[Math.round(s.h/25),s.h,Math.round(s.h*2.8),s.h*4][range]]).sort((a,b)=>b[1]-a[1]);body+=ranked.slice(0,10).map(([s,h],i)=>`<div class="item row"><span class="badgeNo">${pad(i+1)}</span>${glyph(s)}<span class="grow">${esc(s.name)}</span><b>${h} 次</b></div>`).join('')}
+ if(k===3){body+='<p class="help">分类转盘中的一级分类，可点击名称进入。新增或改名仅在本次演示中生效。</p>'+CATEGORIES.map(c=>`<div class="row item"><button class="link grow" style="text-align:left" onclick="panel.close();enterHub(${c.id},null,event)">${esc(c.name)}</button><small>${live().filter(s=>s.cat===c.id).length} 个网站</small>${c.id===5?'内置分类':small('改名',`rename(${c.id})`)}</div>`).join('')+`<div class="actions">${button('新建分类','rename(-1)',true)}</div>`}
+ if(k===4){body+=`<p class="help">原型仅在本页内存中演示目录快照与恢复，不会写入服务器或生成正式备份。刷新后快照清除。</p><div class="msg">正式配置示例　每天 03:00 自动备份 · 保留 30 天</div><div class="actions">${button('创建示例快照','snapshot();manage(4)',true)}</div>`+backups.map((b,i)=>`<div class="row item"><span class="grow">${b.time} · ${b.sites.filter(s=>!s.trash).length} 个网站</span>${small('增量恢复',`recover(${i},false)`)}${small('全量恢复',`recover(${i},true)`)}</div>`).join('')}
+ popup('管理中心',body,true)}
+function rename(i){popup(i<0?'新建分类':'修改分类名称',field('分类名称','newcat',CATEGORIES[i]?.name)+`<div id="feedback" class="msg"></div>`+actions(button('确认',`saveCategory(${i})`,true)))}
+function saveCategory(i){let name=value('newcat');if(!name||name.length>10||CATEGORIES.some(c=>c.name===name&&c.id!==i)){return $('#feedback').textContent='请输入 1 至 10 个字且不重名的分类名称'}if(i<0){const k=CATEGORIES.length;CATEGORIES.push({...CATEGORIES[0],name,id:k,num:pad(k+1),en:'TEAM',themeEn:'TEAM',desc:'团队自定义分类',iconSvg:ICON_PATHS.folder})}else CATEGORIES[i].name=name;rebuild();manage(3)}
+function rebuild(){buildDialNodes();$('#scope').innerHTML=cats(-1,true);picked.clear();batch=false;if(state.view==='hub'){selectCategory(Math.min(state.catIdx,CATEGORIES.length-1),1,true)}else buildCarousel()}
+function snapshot(){backups.unshift({sites:structuredClone(SITES),cats:structuredClone(CATEGORIES),time:new Date().toLocaleTimeString('zh-CN')})}
+function recover(i,full){const b=backups[i];let adds=b.sites.filter(s=>!s.trash&&!SITES.some(x=>x.url===s.url)).length;const removes=live().filter(s=>!b.sites.some(x=>!x.trash&&x.url===s.url)).length;
+ const changed=live().filter(s=>b.sites.some(x=>!x.trash&&x.url===s.url&&[x.name,x.cat,x.desc,x.contact,x.person].join()!==[s.name,s.cat,s.desc,s.contact,s.person].join())).length;
+ popup(full?'确认全量恢复':'确认增量恢复',`<p class="help">${b.time} 的原型快照，恢复前会保留当前目录的快照。</p><div class="msg">新增 ${adds} 个${full?'，修改 '+changed+' 个，移除 '+removes+' 个。全量恢复将覆盖当前目录。':'，保留所有当前条目。'}</div>`+actions(button('确认恢复',`performRecovery(${i},${full})`,true)))}
+function performRecovery(i,full){let b=structuredClone(backups[i]);snapshot();if(full){CATEGORIES=b.cats;const fav=SITES.filter(s=>s.fav).map(s=>s.id);SITES=b.sites.map(s=>({...s,fav:fav.includes(s.id)}))}else for(const s of b.sites)if(!s.trash&&!SITES.some(x=>x.url===s.url))SITES.push({...s,id:seq++,fav:false,cat:CATEGORIES[s.cat]?s.cat:5});rebuild();manage(4)}
+let rafId=0,frameFraction=.25,lastFrame=0;
+function requestFrame(){if(!rafId&&!document.hidden&&!panel.open)rafId=requestAnimationFrame(frame)}
+function frame(now){
+ rafId=0;
+ if(document.hidden||panel.open){lastFrame=0;return}
+ const elapsed=lastFrame?Math.max(1,now-lastFrame):16.7;
+ frameFraction=reduced?1:1-Math.exp(-elapsed/55);
+ lastFrame=now;
+ if(state.view==='home'){
+   positionSlides();
+   if(!state.cDragging&&pos!==target&&slides.length){requestFrame();return}
+ }else if(dialDirty||state.displayAngle!==-state.virtualCat*(360/CATEGORIES.length)){
+   updateDialPhysics();dialDirty=false;
+   if(state.displayAngle!==-state.virtualCat*(360/CATEGORIES.length)){requestFrame();return}
+ }
+ lastFrame=0;
+}
+panel.addEventListener('close',requestFrame);
+document.addEventListener('visibilitychange',()=>{lastFrame=0;requestFrame()});
+let dialDirty=true;
+const originalNodes=buildDialNodes;buildDialNodes=()=>{originalNodes();dialDirty=true};
+const originalSelect=selectCategory;selectCategory=(i,d=1,initial=false)=>{dialDirty=true;picked.clear();batch=false;state.highlightSiteId=initial?state.highlightSiteId:null;if(initial)$('#fav-filter-btn').textContent='☆ 仅看收藏';originalSelect(i,d,initial);requestFrame();if(initial){const hit=$('#active-stage-layer .is-highlighted');if(hit){hit.scrollIntoView({block:'nearest'});setTimeout(()=>{hit.classList.remove('is-highlighted');state.highlightSiteId=null},2400)}}};
+window.addEventListener('resize',()=>positionSlides(true));
+document.addEventListener('keydown',e=>{if(panel.open||e.isComposing)return;const home=state.view==='home',input=home?qs:filter;if(e.key==='Escape'){if(home)closeSearch();else if(filter.value||filter===document.activeElement){filter.value=state.filterText='';filter.blur();refreshCurrentStage()}else returnToHome(e);return}if(((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k')||(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))){e.preventDefault();input.focus();return}if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;if(home&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();nudgeCarousel(e.key==='ArrowLeft'?1:-1)}if(!home&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();stepCategory(e.key==='ArrowUp'?-1:1)}});
+let playTimer;
+function togglePlay(){
+ autoplay=!autoplay;
+ clearInterval(playTimer);
+ if(autoplay&&!reduced)playTimer=setInterval(()=>{
+  if(!document.hidden&&!panel.open&&state.view==='home'&&!state.cDragging&&!cStage.matches(':hover')&&slides.length>1)nudgeCarousel(-1);
+ },4500);
+}
+switchLook(CATEGORIES[0]);buildCarousel();buildDialTicks();buildDialNodes();
+
+</script></body></html>

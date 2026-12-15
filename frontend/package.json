@@ -1,0 +1,13 @@
+{
+  "name": "anydoor-web",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.18.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {"vue": "^3.5.13", "axios": "^1.13.5", "lucide-vue-next": "^0.468.0"},
+  "devDependencies": {"vite": "^7.3.1", "@vitejs/plugin-vue": "^6.0.1", "typescript": "~5.9.3", "vue-tsc": "^3.1.0", "prettier": "^3.6.0"}
+}

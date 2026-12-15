@@ -1,0 +1,21 @@
+[project]
+name = "anydoor"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+  "fastapi>=0.115,<1", "uvicorn>=0.34,<1", "sqlalchemy[asyncio]>=2.0,<2.1",
+  "aiosqlite>=0.21,<1", "alembic>=1.15,<2", "uuid6>=2024.7.10",
+  "pydantic-settings>=2.8,<3", "asyncpg>=0.30,<1"
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "httpx>=0.28", "ruff", "mypy"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[tool.mypy]
+strict = true
+
+[tool.ruff]
+line-length = 100
