@@ -1,0 +1,35 @@
+services:
+  anydoor:
+    image: ${ANYDOOR_IMAGE:-anydoor:local}
+    pull_policy: never
+    init: true
+    user: '10001:10001'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777
+    ports:
+      - '${ANYDOOR_HOST_BIND:-127.0.0.1}:${ANYDOOR_HOST_PORT:-8080}:8080'
+    environment:
+      ANYDOOR_BIND: 0.0.0.0
+      ANYDOOR_PORT: '8080'
+      ANYDOOR_ALLOWED_HOSTS: '${ANYDOOR_ALLOWED_HOSTS:-localhost,127.0.0.1}'
+      ANYDOOR_METADATA_HOSTS: '${ANYDOOR_METADATA_HOSTS:-}'
+      ANYDOOR_TRUSTED_PROXIES: '${ANYDOOR_TRUSTED_PROXIES:-}'
+      ANYDOOR_ALLOWED_NETWORKS: '${ANYDOOR_ALLOWED_NETWORKS:-}'
+      ANYDOOR_REQUEST_LIMIT_KIB: '${ANYDOOR_REQUEST_LIMIT_KIB:-4096}'
+      ANYDOOR_DATABASE_URL: sqlite+aiosqlite:////data/catalog.db
+      ANYDOOR_STORAGE: local
+      ANYDOOR_BACKUP_ROOT: /backups
+    volumes:
+      - data:/data
+      - backups:/backups
+    stop_grace_period: 45s
+    # 首次部署由运维显式运行 docker compose run --rm anydoor --init。
+    # 保留旧库及中断现场，常规启动不自动初始化或迁移。
+    restart: 'no'
+volumes:
+  data:
+  backups:

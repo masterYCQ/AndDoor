@@ -1,0 +1,17 @@
+**
+!backend/
+!backend/app/
+!backend/app/**/*.py
+!backend/migrations/
+!backend/migrations/**/*.py
+!backend/migrations/**/*.sql
+!backend/alembic.ini
+!backend/pyproject.toml
+!backend/uv.lock
+!frontend/
+!frontend/dist/
+!frontend/dist/**
+**/*.map
+**/.env*
+**/*.db*
+**/__pycache__/

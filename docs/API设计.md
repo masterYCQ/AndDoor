@@ -1,6 +1,6 @@
 # AnyDoor API 设计
 
-文档版本 v1.2 · 最后更新 2026-12-15
+文档版本 v1.28 · 最后更新 2026-12-23
 
 **已确认**。本文件记录完整版接口开发规范，关联[技术选型](../技术选型.md)第 15、16、19 项及[需求文档](../需求文档.md)中的 R27、R28、R29、R30、R31、R32。开发流程见[仓库协作规范](../AGENTS.md)。首阶段源码见 `backend/app/main.py`，已完成首轮 SQLite 联调。`POST websites/preview` 为只读预览，接收 `urls` 数组（1 至 100 项），返回规范化网址和 `ready`、`duplicate`、`invalid`、`exists` 或 `trash` 状态，不读取目标网站。确认后客户端逐条调用新增接口，提交时重新判重。以下路径相对 `/api/v1/`，写入均要求 UUID 格式 `Idempotency-Key`，成功返回 `data.id`。后续章节中的示例仅说明目标约定。
 
@@ -72,3 +72,192 @@
 - 同一 API 主版本保持向后兼容。删除或更名字段、改变类型及语义、增加必填项等破坏性变更须先确认，明确版本切换和迁移安排。弃用时保留原契约记录，标注替代接口和迁移方式。
 - 按影响范围验证正常请求、缺失和非法参数、边界值、稳定排序、条件缓存、限流、文件异常、脱敏及实际响应与 OpenAPI 的一致性。涉及数据访问时覆盖 SQLite、PostgreSQL 及受影响的存储组合。
 - 对照 R29、R30 验证并发同键仅执行一次、同键异内容冲突、备份响应丢失后复用任务、旧版本提交保留草稿、回滚无推送、批量结果可追踪、超时与取消、断线轮询、重连补偿及过期事件不回退。按[仓库协作规范](../AGENTS.md)记录实测和未验证项。
+
+## 分类维护接口（R11～R13）
+
+`PUT categories/order` 接收完整无重复的 `ids` 和目录 `version`，成功返回空 data。`PUT categories/{category_id}` 接收 `name` 和目录 `version`。`DELETE categories/{category_id}?version=N` 校验确认时的目录版本，原子转移网站并删除分类。三者均需幂等键，旧版本、内置保护及重名返回 409。
+
+发现结果流程复用 `POST /api/v1/categories`（请求体 `{name}`，1～60 字符且去除首尾空白，创建为共享自建一级分类并返回 201 `{id}`）。需 UUID 格式 `Idempotency-Key`：同键同内容重放返回原分类编号且不新增或推进版本，同键异内容返回 409 `IDEMPOTENCY_CONFLICT`；不同键提交已有分类名（含内置“未分类”）返回 409 `CATEGORY_EXISTS`，空名、超长、多余字段、缺失或非法幂等键返回 422。该接口仅新增分类本身，不自动收录网站、不修改发现结果中的勾选或分类；用户点击“应用到全部勾选项”并确认收录后，收录任务按选定 `category_id` 写入网站。
+
+## 网站管理（R18、R24～R26）
+
+目录项目增加 `position`、`pinned`（0 或 1）、`updated_at`、`visit_count`、`icon`。客户端合并分页后排序。以下写入沿用 `Idempotency-Key`，同键异参返回 409，参数校验失败返回 422。
+
+- `PUT websites/order` 提交 `category_id`、目录 `version` 和分类内全部正常网站的 `ids`（1～10000 项，按默认位置保留置顶槽位）。拒绝跨组、遗漏及重复，成功返回空 data。
+- `POST websites/batch` 提交 1～500 个互异的 `items`（`id` 和网站 `version`）。`action=update` 指定 `category_id`、布尔 `pinned`、`owner`、`contact` 中至少一项。省略保留，空串清空维护字段，拒绝 null。`action=delete` 仅软删除。版本冲突整批回滚并返回 409，成功返回 `total/success/failed/skipped/items`。
+- `POST websites/{site_id}/visit` 无请求体，累计与小时统计同事务提交，目录和网站版本保持不变。
+- `POST websites/{site_id}/refresh` 提交网站 `version`，成功返回 `id`。获取失败返回 409 和 `REFRESH_FAILED`。客户端逐站调用，各自提交并可重试失败项。
+
+## 团队热门（R14、R17、R18）
+
+`GET /api/v1/websites/popular` 为只读接口。`period` 可取 `today`、`7d`（默认）、`30d`、`all`，其他值返回 422。`data` 含 `period` 和 `items`，每项仅返回 `id`、`visits`（周期内次数）和 `last_visit`（最后有效访问的 UTC 时间）。无访问返回空数组。
+
+当前按北京时间自然日计算，含今天，从首日零点至当前小时。全部历史读取累计值。仅展示正常且有访问的网站，按次数降序、最近访问降序、ID 升序取前 10。
+
+## 回收站到期同步（R07、R15）
+
+`GET /api/v1/recycle-bin/expired` 可选 UUID 游标 `after`，返回 `data.ids`（升序，最多 200 个已清理的网站 ID）与 `data.next`（下一页游标或 null）。仅目录缺少本地记录时查询，不上传个人列表。恢复接口在满 7 天时即拒绝恢复并返回 409，即使后台尚未清理。无手动永久删除接口。
+
+## R03 目录检索键
+
+`GET /api/v1/catalog` 的每个网站增加字符串 `pinyin` 和 `initials`。当前由 `backend/app/services/phonetics.py` 根据本次读取的名称生成，无数据库迁移。使用 pypinyin 按完整名称生成词组读音并保留小写英文字母和数字，进程内按名称缓存最多 4096 项。改名后使用新名称检索。检索键只用于匹配，不替代展示名称。查询词、收藏和个人频次在浏览器内处理。
+
+## R28 浏览器目录缓存（2026-12-17）
+
+`GET /api/v1/catalog/state` 返回服务启动标识 `generation`、目录版本 `version`、含回收站的网站数 `total`、回收站数量 `deleted` 和现存网站累计访问 `visits`。访问不递增编辑版本。`GET /api/v1/catalog` 默认仍返回全部，传 `deleted_only=true` 时仅分页返回回收站，total 为过滤后总数。
+
+## R03、R28 后端候选检索（2026-12-17）
+
+只读 `POST /api/v1/catalog/search` 请求 `{"terms":[{"field":"name","value":"cqyh"}]}`。1～16 个 AND 条件，值长 1～256，字段为空字符串或 name、ip、port、cat、owner。禁止 fav 和附加属性。返回 data.version 与候选 ids（未排序，可能包含待纠错项）；超过 5000 个正常网站时 ids 为 null，须本地完整检索，不能视为空结果。
+
+## R28 服务端业务缓存（2026-12-17）
+
+`GET /api/v1/cache` 查看当前服务进程未过期的分类和团队热门缓存，`DELETE /api/v1/cache` 幂等清除这两类副本并返回状态。data.entries 为槽数，data.bytes 为 JSON 字节估算，不含浏览器目录和拼音缓存。不写数据库。
+
+> 2026-12-22 更新：服务端 `BusinessCache` 现为七个未过期槽位：`categories`（1800 秒，按目录版本签名）、`settings`（1800 秒，按 `shared_settings.site.version` 签名，命中直接复用 `SiteSettings`）、`overview`（300 秒，签名 `(目录版本, 累计访问数, 北京时间今日)`）、`today`/`7d`/`30d`/`all`（各 60 秒，按目录版本与访问统计签名）。`GET /settings` 与 `GET /statistics/overview` 分别经 `cached_settings`/`overview(..., cache)` 读取；目录写操作、访问计数、跨日和设置 `PUT`/全量恢复改变相应版本后自动重算。`DELETE /cache` 一次性清空全部七槽并切断在途旧读取回填，`GET /cache` 的 `entries` 统计全部未过期槽位、`bytes` 按 JSON 序列化估算（Pydantic 模型先 `model_dump(mode="json")`）。幂等重放不推进设置版本；`GET /cache` 与清除本身不写数据库。
+
+## R29 共享目录实时通知（2026-12-17）
+
+GET /api/v1/events 返回 text/event-stream，ready 与 catalog.changed 的 id 为启动标识:递增序号，JSON 数据含 schema=1、resource=catalog、sequence（通知序号，非编辑版本）。闲置 15 秒发送 heartbeat，内容 alive。单进程合并通知，不留历史，首次及重连核对 /api/v1/catalog/state。
+
+## R29 单站编辑冲突（2026-12-18）
+
+`PUT /api/v1/websites/{site_id}` 仍以请求体 `version` 做原子校验。旧版本、记录已删除或目标不存在返回 409 `VERSION_CONFLICT`；分类被删除返回 409 `CATEGORY_MISSING`。客户端收到这两类错误后补查目录并展示最新内容，保留未保存草稿；合并到草稿只在前端更新基线与字段，不自动重放写入，需用户再次确认。同一 `Idempotency-Key` 重试相同内容返回首次结果且不推进版本；同键异内容返回 409 `IDEMPOTENCY_CONFLICT`。
+
+## R14 最近添加与 R23 首页布局（2026-12-18）
+
+最近添加视图由网站 UUIDv7 主键前 48 位时间戳推导添加时间，按创建时间降序并保持置顶优先；编辑、移动、恢复不改变创建时间。首页模块顺序与显隐保存在当前浏览器 `localStorage`，不进入共享接口、目录快照或备份；团队热门仍由 `GET /api/v1/websites/popular` 提供，独立榜单与首页模块显隐互不影响。
+
+## R18 统计中心与日排行（2026-12-18）
+
+统计接口均为只读，不接收访问者身份、IP 或个人偏好，成功响应使用统一信封并带 `Cache-Control: no-store`。`GET /api/v1/statistics/overview` 返回北京时间当天 `day`（`YYYY-MM-DD`）、`today`、`yesterday`、`week`（含今天 7 个自然日）、`month`（含今天 30 个自然日）和 `total`。全站访问将从在册小时表 `hourly_visits` 与到期归档表 `archived_visits` 合并，归档前后同一小时只计一次。
+
+`GET /api/v1/statistics/trend` 必填 `start`、`end`（`YYYY-MM-DD`），可选 `category`、`website`（UUID）。返回 `start`、`end`、`daily`（按日补零）、`previous`（紧邻的等长周期，与 `daily` 等长）和 `heat`（7 行 × 24 列，星期一至星期日为行、北京时间小时为列）。日期须早于或等于北京时间今天、起始不早于 1970-01-01 且最长 366 天；越界、起止倒置和非日期格式返回 422，其中日期范围业务错误码为 `INVALID_PERIOD`。无访问区间返回全零数组，不产生虚假增长率。全站趋势含回收站与归档小时数据；指定 `category` 或 `website` 时仅统计当前正常网站，排除软删除和到期归档网站。
+
+`GET /api/v1/statistics/day-ranking` 必填 `day`（`YYYY-MM-DD`），可选 `category`、`website`（UUID），按北京时间当天 0～23 时汇总正常网站访问次数并返回 `day` 与 `items`。每项为 `id`、`visits`、`last_visit`（UTC ISO 时间）；最多 10 项，按访问次数降序、最后访问时间降序、ID 升序排列；删除及归档网站不出现在当日排行中。`day` 早于 1970-01-01 返回 422 `INVALID_PERIOD`，非法日期或 UUID 返回 422。
+
+`GET /api/v1/statistics/websites/{site_id}` 返回单站统计 `{id,total,last,rank,start,end,daily,previous,heat}`：固定近 30 天（含今日）及相邻等长上一周期，`heat` 为 7×24，`rank` 为全部在册网站按累计次数降序、最后访问降序、ID 升序后的名次（零访问为 `null`）；不存在或已删除返回 404 `WEBSITE_MISSING`，非法 UUID 返回 422。
+
+`GET /api/v1/statistics/categories?start=YYYY-MM-DD&end=YYYY-MM-DD` 按当前正常网站归属返回 `{start,end,items}`，每项含 `{id,visits,previous,leader,top}`；零访问分类不返回，由前端按目录补零。`GET /api/v1/statistics/inactive` 返回 `{version,days,ids}`，仅含有团队访问记录且最后访问时间距当前已满共享设置 `inactive_days` 的在册网站，排除从未访问、已删除及回收站条目；`inactive_days` 默认 90，范围 1～3650，旧客户端未提交时保留现值。
+
+前端以当前时间范围和分类/单站筛选调用趋势接口；支持按天、按周（周一起）、按月汇总，所选区间首尾不足周期不向外补天。导出 CSV 按当前汇总方式输出三列（每日为“日期、访问次数、上一周期对应日访问次数”，周/月为“周内/月内日期范围、访问次数、上期对应时段访问次数”）并带 UTF-8 BOM，导出 JSON 含 `start`、`end`、`category`、`website`、`daily`、`heat`，周/月额外含 `interval` 与 `periods`；导出 Excel 为单页 Open XML 工作簿（inlineStr，无公式、宏或外链），含当前筛选、合计、空行分隔与 7×24 热力表。统计及导出不包含访问者身份或 IP。发现结果导出支持 Excel/CSV/JSON，Excel 按文本单元格写入，CSV 以单引号前缀防护 `= + - @` 开头的公式，不访问目标网站。
+
+### R18 增长最快排行（2026-12-19）
+
+`GET /api/v1/statistics/trend` 增加可选 `growth=true`。仅当未指定 `website`（全站或分类）时返回 `growth` 数组；默认和单站请求不返回该字段。数组最多 10 项，每项仅含 `id`、`current`、`previous`，分别表示当前周期和相邻等长上一周期的访问次数。只包含仍在正常目录（未软删除）且有正增量 `current > previous` 的网站，按 `current - previous` 降序、`current` 降序、ID 升序排列。零基期网站可正常进入排行（`previous=0`），但不计算百分比；前端仅在 `previous > 0` 时显示增长率。全站与分类口径遵循趋势接口约定（全站含归档，分类仅正常网站），已删除及归档网站排除。
+
+## R30 持久任务中心（2026-12-19）
+
+所有任务接口均使用 `/api/v1/` 统一信封，`Cache-Control: no-store`，并带 `X-Request-ID` 与安全响应头。任务类型 `kind` 取 `refresh`、`cover`、`import`、`integrity`、`thumbnails`、`backup`、`restore`、`cleanup`；状态 `status` 取 `queued`、`running`、`pausing`、`paused`、`cancelling`、`cancelled`、`succeeded`、`partial`、`failed`、`interrupted`。任务在 `tasks` 与 `task_items` 持久化，状态与分项检查点原子更新。
+
+- `GET /api/v1/tasks?status=&kind=&page=1&page_size=20`：`kind`、`status` 可联筛，`page` 1～100000，`page_size` 1～100。返回 `items`、`total`、`active`、`page`、`page_size`；`active` 始终为全局活动任务数，不受筛选影响。按任务 ID 倒序（UUIDv7 即创建时间倒序）。
+- `GET /api/v1/tasks/{task_id}`：返回任务头及按 `position` 升序的 `items`，每项仅含 `position`、`site_id`、`status`、`message`、`finished_at`，不暴露 `payload`、输入正文或内部路径。不存在返回 404 `TASK_NOT_FOUND`。
+- `POST /api/v1/tasks/refresh`：提交 1～500 个互异 `{id, version}`，冻结当前网站版本后返回 202 `{task_id}`；重复网站、非法 UUID、`version<=0`、空列表返回 422。同一幂等键同内容复用任务，同键异内容返回 409 `IDEMPOTENCY_CONFLICT`。
+- `POST /api/v1/tasks/import`：提交 1～100 条已确认的网站对象，按单站规则规范化网址并拒绝批内重复网址，返回 202 `{task_id}`；失败原因保持脱敏（如“网站已收录”“分类已失效”“网站在回收站中”）。
+- `POST /api/v1/tasks/integrity`：提交 `{page}`（1～100000），冻结该批最多 500 个已登记图标的编号顺序返回 202；空批返回 409 `EMPTY_FILE_PAGE`。核验大小与 SHA-256，结果不回显路径。
+- `POST /api/v1/tasks/thumbnails`：提交 `{page}`（1～100000，严格整数），冻结该批最多 500 个已登记图标的编号顺序返回 202 `{task_id}`；空批返回 409 `EMPTY_FILE_PAGE`，缺少或非 UUID 幂等键返回 422。同键同内容重放复用原任务，同键异内容 409 `IDEMPOTENCY_CONFLICT`。后台按既有资源逐项强制重建 `48/96/144/480/960` 五个展示尺寸的缩略图并替换缓存旧值，原图、共享引用与文件登记保持不变；单条成功消息为“缩略图已重建”，损坏/缺失对象返回脱敏失败原因（如“大小或摘要异常”），不泄露路径。
+- `POST /api/v1/tasks/backup`：提交 `{scope:"full"}`，生成独立逻辑备份任务并返回 202。
+- `POST /api/v1/tasks/restore-incremental` / `POST /api/v1/tasks/restore-full`：提交 `RestoreCommand`（见下节），分别创建保护性备份任务与恢复任务，返回 202 `{task_id}`。
+- `POST /api/v1/tasks/{task_id}/commands`：提交 `{action, version}`，`action` 为 `pause`、`resume`、`cancel`、`retry`、`recheck`。状态转换：`queued→paused`、`running→pausing`（当前项检查点后转 `paused`）、`paused→queued`、`queued/paused→cancelled`、`running→cancelling`（当前项检查点后转 `cancelled`，未执行项标 `skipped`）。恢复任务开始后不允许暂停或重放，仅排队中可取消；备份任务仅在 `failed` 或 `interrupted` 后允许 `retry`、排队中可取消。目录类任务（含 `refresh`、`cover`、`import`、`integrity`、`thumbnails`）在 `partial/failed/cancelled/interrupted` 时可由成员显式 `retry`，仅生成包含失败项的新任务并标记 `origin=retry`；`integrity`/`thumbnails` 的 `retry` 仅重试失败文件，`recheck` 仅对已结束的 `integrity`/`thumbnails` 任务可用并按原文件编号重新处理全部条目（含已成功项）。无失败项返回 409 `NO_FAILURES`，非法转换或旧版本返回 409 `INVALID_TASK_STATE`/`VERSION_CONFLICT`，幂等键重放返回首次结果且不重复推送。
+
+执行器 `task_worker` 每次只领取一项；网络抓取在事务外进行，写入业务提交后再写检查点。重启时若某条目已提交但尚未写入检查点（通过 `operations` 表的 `operation_id` 判断），会先补写检查点再继续，避免重复刷新。`pause`/`cancel` 在下一个安全检查点生效，已成功写入绝不回滚或标记为取消。任务进度通过 SSE `task.progress` 推送，事件 `id` 使用独立任务序号 `generation:tasks:N`，`data` 为 `{"schema":1,"resource":"tasks","sequence":N}`；推送只表示“应重新查询任务”，不携带任务正文。客户端合计 180ms 合并连续通知且不延后首个刷新时刻，SSE 不可用时降级轮询，任务完成时停止对应轮询。
+
+## R27 图标、文件占用与完整性（2026-12-19）
+
+- `PUT /api/v1/websites/{site_id}/icon?version=N`：请求体为原始静态位图（PNG/JPEG/WebP/ICO），`Content-Type: application/octet-stream`，需 UUID 幂等键。服务端按字节流限制最大 4 MiB（超限 413 `ICON_TOO_LARGE`）、最多 1200 万像素、拒绝动画与不可解码内容（409 `INVALID_ICON`），居中裁剪并转为 256 像素 WEBP，按 SHA-256 去重登记。成功返回 200 与 `data.id=site_id`，网站版本递增；版本冲突不覆盖原图标，并仅补偿本次新建且无登记引用的对象。上传与处理受并发名额和 20 秒超时保护（超时 408 `UPLOAD_TIMEOUT`，存储不可用 503 `STORAGE_ERROR`）。
+- `GET /api/v1/files/{identifier}`：仅返回已登记且校验通过的 WebP；返回 `ETag: "<digest>"` 与 `Cache-Control: private, max-age=86400, immutable`，`If-None-Match` 命中返回 304。缺失或非法 404 `FILE_MISSING`，存储校验失败 503。
+- `GET /api/v1/files/usage`：只读汇总已登记图标，返回 `objects`、`bytes`、`references`、`trash_references`、`trash_bytes`、`unused`、`unused_bytes`、`saved_bytes` 与 `largest`（最多 10 项：`id`、`size`、`refs`、`trash`）。一个文件被在册与回收站共用时不计入回收站独占空间。
+- `POST /api/v1/tasks/integrity` 见任务中心；核验只读，不修改文件或登记。
+- `POST /api/v1/tasks/thumbnails` 见任务中心；强制重建所有展示尺寸缩略图，原图与登记只读；缺少资源时按文件返回“文件缺失”或“大小或摘要异常”。`DELETE /api/v1/cache/thumbnails` 仍仅清理进程内缓存，清理发生在某次重建中途时按发起时代次停止整次回填。
+
+## R19 逻辑备份与备份管理（2026-12-19）
+
+备份包（ZIP）包含 `categories`、`websites`、`hourly_visits`、`archived_visits`、`expired_sites`、`shared_settings`、`stored_files` 七个 JSONL 文件、被引用资源 `objects/<sha256>` 与 `manifest.json`（格式版本、迁移版本 0008/0009、创建时间、目录状态、各表计数与逐项 SHA-256）。不包含 `operations`、`tasks`、`task_items`、部署凭据或个人浏览器数据。
+
+- `GET /api/v1/backups?before=<UUID>`：游标分页（每页 20），返回 `items`、`before`、`retention_days`。每项包含 `id`、`ended_at`、`file_id`、`version`、`locked`、`name`、`note`、`size`、`eligible`。仅列出成功备份任务；`size=null` 表示文件缺失或非法；`eligible` 仅当文件存在、未锁定且结束时间早于当前时间减当前计划 `retention_days`（默认 30 天）时为真。
+- `PUT /api/v1/backups/{task_id}`：提交 `{version, locked, name, note}`，需幂等键。首次编辑 `version=0`，成功后版本递增；同键重放复用结果，同键异内容 409 `IDEMPOTENCY_CONFLICT`，旧版本 409 `VERSION_CONFLICT`；非成功备份任务返回 409 `BACKUP_MISSING`。
+- `GET /api/v1/backups/{task_id}/download`：仅允许下载已成功备份任务的对应 ZIP，返回 `application/zip` 与 `Cache-Control: private, no-store`，文件名固定 `backup-<UUID>.zip`，不接受客户端文件名。
+- `POST /api/v1/backups/upload`：`Content-Type: application/zip`，请求体流式接收至 128 MiB，要求磁盘预留 64 MiB（空间不足 507 `SPACE_LOW`，超限 413 `BACKUP_TOO_LARGE`，超时或断连 408 `UPLOAD_INTERRUPTED`）。上传包必须通过完整结构、版本、摘要、图标尺寸与链接检查（失败 409 `BACKUP_INVALID`），成功后以新任务号登记并默认锁定（`name="上传备份"`），结果消息为“上传包已校验，尚未恢复”，不自动恢复目录。同键同摘要重放返回原任务，同键不同文件 409。
+- `GET /api/v1/backup-plan`：返回 `{version, enabled, time, retention_days, next_run}`，默认 `version=0, enabled=true, time="03:00", retention_days=30`，`retention_days` 范围 1～3650，`next_run` 为北京时间下一次执行时刻（停用为 `null`）。`PUT /api/v1/backup-plan` 提交完整计划与 `version`，需幂等键；版本冲突 409，非法时间或保留天数 422；旧客户端未提交 `retention_days` 时保留现值。计划按北京时间精确分钟触发，同一计划时刻只入队一次（以计划版本和执行时刻为去重键），错过分钟不补跑。备份清单的 `eligible` 随 `retention_days` 联动，锁定、未到期及缺失文件不进入候选，清单与计划变更均只读不删除文件。当前使用单进程 asyncio 调度，保留期自动清理尚未接入。
+
+## R20 恢复预览与恢复（2026-12-19）
+
+- `GET /api/v1/backups/{task_id}/preview?mode=incremental|full&page=1&kind=sites|categories|icons`：只读校验备份包并与当前目录比较，不写库。返回 `totals`（`add/change/remove/skip/trash/same`）、`items`（每页 50，项含 `key`、`action`、`current`、`saved`）、`page`、`size`、`current`、`saved`、`created_at`、`state`（`version/total/deleted/visits`）和 `token`。`state` 与 `token` 绑定备份清单、任务号、比较模式与当时目录状态。增量模式下仅备份存在且当前不存在的非回收站网站为 `add`，当前在回收站且备份存在为 `trash`，备份中不存在或当前已存在为 `same`/`skip`；全量模式按当前/备份对比 `add/remove/change/same`。分类与图标在增量模式按同名分类/相同摘要复用，全量按稳定 ID 核对名称与顺序；回收站引用不遗漏。备份损坏或无效返回 409 `BACKUP_INVALID`。
+- 跨环境恢复按图标内容摘要（而非来源文件编号）映射资源：全量恢复优先复用目标环境同摘要文件编号，缺失摘要再登记新编号；回收站引用独立映射；相同文件编号但摘要冲突时拒绝写入并保持目标目录不变。备份上传包的预览与恢复同样按摘要核对，不因跨环境编号不同误报增删。
+- `POST /api/v1/tasks/restore-incremental`：提交 `{mode:"incremental", confirm_overwrite:false, source, token, state, confirmed:true}`。服务端在目录锁内复核来源备份、`catalog_state == state` 及 `preview_token`，先创建保护性备份任务，再入队恢复任务；存在任何排队/执行中的 `restore` 或 `import`/`refresh` 等目录任务时返回 409 `TASK_CONFLICT`。增量恢复仅补齐缺失正常网站及所需分类、图标，跳过已在回字典或回收站的网站，新站访问从零开始。
+- `POST /api/v1/tasks/restore-full`：必须 `mode:"full"` 且 `confirm_overwrite:true`、`confirmed:true`，否则 422 `INVALID_MODE`。恢复前必须先生成保护性备份；覆盖共享表（分类、网站、统计、归档、过期标识、共享设置、文件）并提升设置版本，保留 `backup_records` 中的备份锁定状态；浏览器个人数据不在服务端因此不受影响。恢复写入在单事务内完成并回滚失败；恢复开始后不可取消或自动重放，中断任务保持失败状态并给出脱敏提示。恢复提交后通过目录与任务 SSE 通知在线客户端。
+
+## R32 安全响应头与同源写入（2026-12-19）
+
+所有 HTTP 响应（JSON、错误、304、文件、SSE）附加：`Content-Security-Policy: default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()`、`Cross-Origin-Resource-Policy: same-origin` 与每次请求独立的 `X-Request-ID`（响应体 `request_id` 与响应头一致）。
+
+写入请求（非 GET/HEAD）在进入业务前校验来源：要求单一 `Host`，`Origin` 至多一个且须与当前协议+Host 同源，`Sec-Fetch-Site` 若存在只能为 `same-origin`；仅有 `Referer` 时须以同源根地址开头；无浏览器来源头时拒绝 `application/x-www-form-urlencoded`、`text/plain`、`multipart/form-data` 简单表单，避免跨站表单绕过预检。不满足时返回 403 `ORIGIN_DENIED` 且不写库。只读接口不要求来源头。Host 不在 `ANYDOOR_ALLOWED_HOSTS` 时由 TrustedHostMiddleware 返回 400。
+
+## R30 周期计划与任务执行策略（2026-12-22）
+
+### 任务执行策略
+
+- `GET /api/v1/task-policies` 返回 `{version, policies}`。`policies` 必须完整包含 `refresh`、`cover`、`import`、`integrity` 四类；每项 `concurrency` 为整数 1～4、`timeout_seconds` 为整数 2～600、`retries` 为整数 0～3。未保存时返回 `version=0` 与默认值 `{concurrency:1,timeout_seconds:45,retries:0}`。
+- `PUT /api/v1/task-policies` 提交完整策略文档与 `version`，需 UUID `Idempotency-Key`。缺项、多余键、错误类型或越界值返回 422；旧版本返回 409 `VERSION_CONFLICT`；同键同内容重放复用原结果且不推进版本、不重复写审计，同键异内容返回 409 `IDEMPOTENCY_CONFLICT`。保存成功推进版本并写 `operation_audit(action="task-policies", subject="task_policy", subject_id=null)`，不回显策略正文、路径或凭据。备份与恢复固定单并发且不参与自动重试；策略只影响之后领取的任务条目。
+
+### 通用定时任务计划
+
+- `GET /api/v1/task-plans` 返回 `{version, cron_available, items}`。每项包含 `id`（UUID）、`name`（1～60，去除首尾空白后大小写不敏感去重）、`kind`（`refresh`/`cover`/`integrity`/`thumbnails`/`backup`/`cleanup`）、`enabled`、`time`（`HH:MM`，北京时间）、`frequency`（`daily`/`weekly`/`monthly`/`interval`/`cron`）、`weekday`（1～7，周一至周日）、`month_day`（1～31，短月落在月末）、`interval_minutes`（1～43200）、`cron_expression`（五段、最多 120 字符）、`catch_up_minutes`（0～60）、`next_run`（北京时间 ISO 或 `null`）和 `last_run`（`null` 或 `{id,status,total,succeeded,failed,created_at,started_at,ended_at}`）。最多 20 项；重复编号或名称返回 422。内部字段 `interval_anchor`、`catch_up_since`、`last_task_id` 不对外暴露。
+- `PUT /api/v1/task-plans` 提交 `{version, plans}`（整份文档），需 UUID 幂等键。保存前校验全部字段，并核对启用 Cron 的表达式的真实下次执行时刻（可用内置解析，不依赖 APScheduler；`cron_available` 反映当前可用性）；不可用返回 409 `CRON_UNAVAILABLE`，无效/无执行时刻返回 409 `INVALID_CRON`，四段或非法字符由请求模型返回 422。旧版本 409 `VERSION_CONFLICT`；同键同内容重放不推进版本、不重复审计，同键异内容 409 `IDEMPOTENCY_CONFLICT`。固定间隔计划保存服务端整分钟 `interval_anchor`，修改间隔/启用状态时才重建；补偿基线 `catch_up_since` 在首次启用补偿或修改触发时间/频率/补偿窗口时重置为当前时间，禁用或补偿为 0 时清除。到期只补最近一个落在窗口内且不早于基线的槽；同一计划槽以 `plan_id/slot` 派生幂等键去重；同一计划上一次任务未结束、存在恢复任务或 `backup` 计划遇到未完成备份时不重叠触发。刷新计划冻结当前正常网站，封面计划冻结随后自动生成的未锁定封面目标，完整性计划枚举当前登记文件为 `integrity`，缩略图计划枚举同一登记文件为 `thumbnails`（最多 500 项，无文件时立即执行返回 409 `NO_PLAN_TARGETS` 且到期不写 `last_run`），备份计划创建 `backup(origin=scheduled)` 任务，定期清理计划在无需目录目标的情况下创建单条 `cleanup` 任务且不要求已登记文件；保存成功写 `operation_audit(action="task-plans", subject="task_plan", subject_id=null)`。
+- `POST /api/v1/task-plans/{plan_id}/run` 无需请求体，需 UUID 幂等键；按当前计划冻结目标立即入队 `origin=manual`，返回 202 `{task_id}`；不存在/已删除返回 409 `PLAN_MISSING`，无可用目标返回 409 `NO_PLAN_TARGETS`，恢复在途或备份计划与在途备份冲突返回 409 `TASK_CONFLICT`。同键重放返回原任务；成功写 `operation_audit(action="task-plan-run", subject="task_plan", subject_id=plan_id, task_id=新任务)`。队列达到上限返回 409 `TASK_QUEUE_FULL`，不写计划最近任务或去重记录。
+
+### 任务历史、事件与并发
+
+- `GET /api/v1/tasks` 支持 `kind`（`refresh`/`cover`/`import`/`integrity`/`thumbnails`/`backup`/`restore`/`cleanup`）、`origin`（`unknown`/`manual`/`scheduled`/`protection`/`upload`/`retry`）、`start`/`end`（北京时间自然日，含止日；倒置、1970 前或 9999-12-31 返回 422 `INVALID_PERIOD`）；`GET /api/v1/tasks/{task_id}` 每项增加 `attempts`（0～4），结果仍不含 `payload`。
+- `GET /api/v1/tasks/{task_id}/events?before=N` 返回 `{items, more}`，按版本从新到旧、最多 50 条；每项 `{version,status,succeeded,failed,occurred_at}`。不存在任务 404 `TASK_NOT_FOUND`，非法游标 422；旧任务未记录事件时返回空列表，不补造。
+- `POST /api/v1/tasks/history/cleanup` 提交 `{finished_before: "YYYY-MM-DD"}`，只删除截止北京时间当日零点之前已结束的 `refresh`/`cover`/`import`/`integrity`/`thumbnails`/`cleanup` 任务及分项、事件；保留在途、暂停、备份、恢复和操作审计，返回 `{deleted}`，重复提交不重复计数。日期不在 1970～9998 返回 409 `INVALID_PERIOD`。
+- 定期清理任务 `cleanup` 由周期计划或立即执行产生（`origin=manual`/`scheduled`），也允许对失败、中断、取消、部分成功的已结束清理任务显式 `retry` 生成新 `cleanup(origin=retry)` 任务。真实执行器调用 `run_scheduled_cleanup()` 在同一目录写锁内按当前 UTC 时间减 `CLEANUP_RETENTION_DAYS=30` 删除结束时间严格早于阈值且处于终态的普通任务（与人工清理相同的六类），保留未结束、暂停、备份、恢复、操作审计与发现历史；任务成功消息为“过期任务历史已清理”，仅实际有删除时在事务提交后发送任务进度通知；数据库/运行/值异常回滚并返回固定脱敏提示“过期任务历史清理失败，请稍后在任务历史清理中核对”，不抛出内部信息。存在未完成恢复任务时立即执行返回 409 `TASK_CONFLICT`、到期不触发；在途备份不阻止 `cleanup` 计划；该计划无需目录目标或文件库存。手动 `POST /api/v1/tasks/history/cleanup` 仍可清理已结束的 `cleanup` 任务。上述行为不新增接口，应用 OpenAPI 注册路径总数保持 65 条，`cleanup` 归入 `tasks` 模块。
+- 调度器按 `refresh`/`cover`/`import`/`integrity` 各自策略并发名额领取；`thumbnails` 等其余任务类型使用默认单并发，`backup` 与 `restore` 固定单并发。同一任务 ID 任意时刻最多一个条目在途。超时仅结束本次条目并按瞬时错误白名单和 `retries` 重排，确定性错误不重试；未超过次数时保留原 `operation_id`。停止时停止领取新任务，已在途条目在安全检查点收尾；重启后 `queued` 继续、`paused` 保持暂停、`restore` 的中断任务标记 `interrupted` 且不自动重放。`GET /api/v1/tasks/{task_id}/events` 的最终状态与命令转换（暂停/继续/取消/重试）同事务写事件。
+
+## R31 日志查询与操作审计（2026-12-22，2026-12-23 补充错误码、慢接口与模块归类）
+
+- `GET /api/v1/logs/requests` 支持查询参数 `before`、`start`、`end`（北京时间，倒置返回 422 `INVALID_PERIOD`）、`level`、`module`、`keyword`、`minimum_ms`、`slow_only`。仅保存当前进程最近 2000 条脱敏摘要（固定容量、每页 40）：包含 `sequence`/`time`/`request_id`/`method`/`route`（路由模板，非真实 URL）/`status`/`code`/`duration_ms`/`level`/`module`/`slow_queries`，另返回 `total`、`capacity`、`more`、`slow_query_ms`、`slow_request_ms`、前十 `errors` 与前十 `slow_endpoints` 汇总；查询 `logs/` 自身不产生摘要。慢查询门槛 100 ms，仅记录分类与最大耗时，不记录 SQL 参数。
+- `code` 只记录稳定的大写错误码（格式 `[A-Z][A-Z0-9_]{0,63}`，最长 64 字符），不合规值归空串；真实应用中间件仅在 `status >= 400` 时透传响应写入的错误码，2xx/3xx 摘要的 `code` 为 `""`，且 3xx 与 2xx 均不进入 `errors`。常规业务响应、文件/备份响应助手与 `RequestLimits` 拒绝会写入稳定码；未匹配路由（含 405）及路由前拒绝（如 `ORIGIN_DENIED`、`RequestLimits` 拒绝）使用模板 `/api/v1/{unmatched}`，路由层未设定稳定码时记录为空串。`RequestLimits` 拒绝码为 403 `NETWORK_DENIED`、413 `REQUEST_TOO_LARGE`、400 `INVALID_LENGTH`、429 `REQUEST_BUSY`、408 `REQUEST_TIMEOUT`、499 `CLIENT_DISCONNECTED`。不保存响应正文、请求内容、真实 URL、查询串或凭据。
+- `errors` 仅统计 `status >= 400` 的条目，按 `(method, route, status, code)` 聚合，每项 `{method, route, status, code, count}`，按 `count` 降序取前十。同接口不同错误码分别聚合，空码显示为“未记录错误码”。`keyword` 大小写不敏感匹配 `method`、`route`、`status`、`code` 与 `request_id`，错误码不能匹配响应正文、参数或凭据。
+- `slow_request_ms` 固定为 300（`SLOW_REQUEST_MS`）。`slow_endpoints` 对经当前筛选（`start`/`end`/`level`/`module`/`keyword`/`minimum_ms`/`slow_only`）命中的、`duration_ms >= 300` 的条目按 `(method, route)` 聚合，返回 `{method, route, count, max_ms, avg_ms}`，其中 `avg_ms = total // count`；按 `max_ms` 降序，同值依次按累计耗时降序、次数降序、`(method, route)` 升序取前十。汇总不按状态码过滤，2xx/4xx/5xx 慢请求均参与；`before` 游标与分页截断不影响汇总，`errors`、条目白名单和容量不变。
+- `module` 由路由模板第一段归类：`backups` 含 `backups`、`backup-plan`；`files` 含 `files`、`cache`、`icon-library` 及以 `/icon`、`/cover-image` 结尾的上传路由；`tasks` 含 `tasks`、`task-plans`、`task-policies`；`statistics` 含 `statistics`；`catalog` 含 `categories`、`websites`、`catalog`、`settings`、`search`、`recycle-bin`、`discovery-history`；`other` 为 `events` 及未匹配的占位模板。`GET /api/v1/logs/requests` 与 `GET /api/v1/logs/operations` 自身不产生摘要。当前 65 条注册路径中，除 `/api/v1/events`、`/api/v1/logs/requests`、`/api/v1/logs/operations` 外均归入上述业务模块；模块筛选同样作用于 `errors` 与 `slow_endpoints`，不改变条目 10 字段白名单或前端导出结构。
+- `GET /api/v1/logs/operations` 读取已提交的共享操作审计，支持 `before`（UUID 游标）、`request_id`、`task_id`、`start`/`end`（北京时间自然日，倒置/越界返回 422）。每页最多 40 条，返回 `{items, more}`；每项仅含 `id`、`occurred_at`、`action`、`subject`、`subject_id`、`request_id`、`task_id`、`result="succeeded"`，不保存名称、备注、策略值、任务输入、路径或凭据。受支持动作包括网站/分类/目录/设置/备份计划/备份记录/备份删除/任务策略/任务计划/立即执行计划/团队图标库增删；操作与业务写入、幂等结果同事务提交，失败回滚、幂等重放与冲突不留新记录。全量恢复不删除既有审计。
+
+## R27/R19 存储检查、团队图标库、未引用图片与备份删除（2026-12-22）
+
+- `GET /api/v1/files/storage-check` 只读检查当前存储实现并返回 `Cache-Control: no-store`：本地模式字段 `{storage_type:"local", root_exists, layout_valid, readable, writable, cleanup, free}`；根目录缺失或 `objects` 非目录时给出对应布尔状态而不抛异常。读写探针使用唯一 `.anydoor-storage-check-*` 文件并删除，仅报告是否清理成功，不返回路径、系统异常或业务对象。S3/非本地实现返回 `{storage_type:"remote", root_exists:false, layout_valid:false, readable:false, writable:false, cleanup:true, free:null}`，不误用本机磁盘空间。
+- `GET /api/v1/files/unused?after=<UUID>` 按文件 ID 升序返回最多 20 项 `{id,size}`、`more`、`total`（当前全部未引用数量）和 `total_bytes`（全部未引用字节数）；总量不随游标截断。排除在册网站、回收站网站和团队图标库引用，翻页时重新核对引用；不支持 DELETE。
+- `GET /api/v1/icon-library` 返回 `{items:[{id,name,image_url,created_at}]}`，最多 200 项；`POST /api/v1/icon-library?name=<1～40字符>` 以 `application/octet-stream` 流式上传 PNG/JPEG/WebP/ICO（最大 4 MiB）或受限 SVG（最大 64 KiB），转码为静态 WebP 后登记并返回 201 `{id}`，需 UUID 幂等键；名称去空白后大小写不敏感去重（409 `ICON_LIBRARY_EXISTS`）、达到 200 项返回 409 `ICON_LIBRARY_FULL`、非法内容返回 409 `INVALID_ICON`、超时 408 `UPLOAD_TIMEOUT`、存储问题 503 `STORAGE_ERROR`。同键同内容重放返回原 ID，同键异内容 409 `IDEMPOTENCY_CONFLICT`。`DELETE /api/v1/icon-library/{library_id}` 只移出目录、不删除文件，条目不存在返回 409 `ICON_LIBRARY_MISSING`；审计动作 `icon-library-add`/`icon-library-delete`，`subject="icon_library"`，`subject_id` 为条目 ID，不记录名称/路径。团队库条目及引用计入备份、全量恢复按摘要重映射文件 ID。
+- `DELETE /api/v1/backups/{task_id}?version=N&confirmed=true` 需 UUID 幂等键。未确认或 `confirmed=false` 返回 422 `CONFIRM_REQUIRED`；版本冲突返回 409 `VERSION_CONFLICT`；锁定备份 409 `BACKUP_LOCKED`；恢复任务在途 409 `TASK_CONFLICT`；不存在/非备份/未知任务 409 `BACKUP_MISSING`。成功删除对应 ZIP、备份任务、分项、事件与备份记录，其他备份与目录不变；先移走文件、清理后失败则恢复原 ZIP 并返回错误。审计动作 `backup-delete`，`subject="backup"`、`subject_id=task_id`；名称与备注不进入审计、日志导出。备份计划队列满时 `trigger_due()` 返回 `False` 且事务回滚，不写去重记录、不触发任务进度，释放名额后同一时刻槽可再触发。
+- 备份列表 `GET /api/v1/backups` 额外支持 `origin` 与 `locked=true|false` 筛选，返回仍包含全局 `summary`、`before`、`retention_days`；`PUT /api/v1/backups/{task_id}` 写 `backup-record` 审计（不保存名称/备注）。备份计划 `GET/PUT /api/v1/backup-plan` 增加 `frequency`、`weekday`、`month_day`、`interval_minutes`、`cron_expression`、`catch_up_minutes`，返回 `next_run`；`interval_anchor`/`catch_up_since` 仅服务端持久化，全量恢复后启用且补偿大于 0 的备份计划重置补偿基线。错误 Cron 返回 422 `INVALID_CRON`，请求结构不合规返回 422 `INVALID_INPUT`。
+
+## 部署入口扩展（R32，2026-12-22）
+
+- `python -m app.serve --check` 只读检查当前数据库（SQLite 含 `quick_check` 与外键检查、PostgreSQL 只读事务）与迁移链，输出 JSON `{database_type,current_revision,target_revision,pending_revisions,sqlite_integrity_checked}`，不启动 lifespan 或后台任务；错误不输出路径或连接串。
+- `python -m app.serve --backup-native PATH` 创建原生数据库备份：SQLite 使用只读 URI 和 Online Backup API（包含未 checkpoint 的 WAL），完整性/外键校验通过后硬链接发布；不支持硬链接时以 `O_EXCL`/0600 独占复制，绝不覆盖已有文件或当前数据库。PostgreSQL 调用 `pg_dump --format=custom --no-password`，凭据仅通过环境变量传递，`pg_restore --list` 回读校验可用时执行；超时、失败、空文件均清理临时文件且不输出密码、主机、路径或原始错误。成功输出 `{"native_backup":"created"}`。输入不接受相对 SQLite 路径或带查询参数的数据库 URL。
+
+## R08 录入自动获取网站信息（2026-12-22）
+
+- `POST /api/v1/websites/inspect`：只读获取待录入网址的公开信息，无需幂等键。请求体仅允许 `{url}`（1～4096 字符，按与单条录入相同的规则规范化并校验；非法地址、空串、多余字段返回 422）。返回 `data` 为 `{url, available, name, description, icon}`；`available=false` 表示抓取失败或目标主机未配置在 `ANYDOOR_METADATA_HOSTS` 中，此时 `name`、`description`、`icon` 均为空字符串。成功抓取到的 `icon` 为同源受限下载并转码后的 `data:image/png;base64,`，不写目录、不推进目录版本、不产生通知。
+- `POST /api/v1/websites`（`action="create"`）：服务端先按提交指纹与幂等键核对，同键已登记时直接复用原结果，不再抓取元数据。首次创建时先在只读会话执行统一判重预检 `_ensure_identity`，依次核对分类存在（`CATEGORY_MISSING`）、网址摘要（`HASH_COLLISION`）、回收站（`WEBSITE_IN_RECYCLE_BIN`）与已收录（`WEBSITE_ALREADY_EXISTS`）；必然失败的提交直接返回 409，不调用元数据获取。预检通过后在事务外调用受限元数据抓取自动补充名称、描述与图标，再在单个事务内复用同一 `_ensure_identity` 复核并落库；若预检与最终写入之间分类被删除或网址被并发写入，最终仍由事务内复核拒绝，此时可能在预检通过后才发生抓取，失败不留下网站或抓取结果。成员提交的非空名称与描述始终保留，仅空白值由服务端自动补充。内部来源标记 `manual_name`/`manual_description` 不对外返回：提交值与服务端自动获取值一致（含成员在界面自动填充后原样回传），或抓取失败时名称为空或与 `netloc`（含端口）一致，记 `0`（自动，可被后续刷新更新）；成员提交不同的非空值记 `1`（手动，刷新保留）。抓取失败且未填写时名称回退为规范化网址的 `netloc`，描述留空；获取失败或无可用图标时服务端不生成位图，`icon` 保存为空字符串，由客户端按个人默认图标样式渲染自动生成图标（已确认方案）。同一请求键同内容重放不再次抓取，同键异内容返回 409 `IDEMPOTENCY_CONFLICT` 且不触发抓取；不同幂等键重复网址、回收站网址或失效分类在预检阶段返回 409，不触发抓取且不改动原条目。
+- `PUT /api/v1/websites/{site_id}`（`action="edit"`）：只在提交内容变化时更新手动来源标记，不调用元数据抓取；`POST /api/v1/websites/{site_id}/refresh` 继续仅更新仍为自动来源的字段并保护手动内容及上传图标。
+- 后台导入 `POST /api/v1/tasks/import` 受理阶段不抓取；执行器逐项调用同一 `write("create")` 流程，因此单条、同步批量导入和后台导入复用相同的预检、名称/描述回退、图标写入和手动来源判定。重复网址、回收站网址、失效分类及显式重试失败项均由预检拒绝而不发起元数据获取，分项记录“网站已收录”“网站在回收站中，请先恢复”或“分类已失效”。
+- `icon` 字段取值保持向后兼容：自动获取或刷新得到的 `data:image/png;base64,`、手动上传的 `/api/v1/files/<UUID>` 或空字符串。自动生成图标是浏览器按当前成员的默认图标样式（首字、渐变首字、中文双字、玻璃、金属、立体、几何、分类）即时渲染的展示结果，不写入数据库、备份或共享目录，目录治理“使用默认图标”继续按 `icon` 为空判定。
+
+## R18 趋势图导出与 R01 批量单项重试客户端约定（2026-12-22）
+
+- R18 趋势图 PNG/SVG 导出在浏览器本地对当前 `GET /api/v1/statistics/trend` 结果进行快照渲染，不新增服务端接口或数据字段。`trendImage(element, format)` 克隆当前 SVG，移除 `[data-pointer]` 交互层，固定 `width="900" height="360"` 并输出 `image/svg+xml`；PNG 以该 SVG 绘制至 1800×720 画布，客户端生成 `trend-<start>-<end>-<interval>.<format>` 下载名，不改变统计口径、筛选或访问记录。导出状态与失败提示由客户端处理，PNG 编码失败提示“图表导出失败，请重试或选择其他格式。”，可改用 SVG 重试。
+- R01 同步批量粘贴对每个待导入条目使用各自 UUID `row.key` 作为 `POST /api/v1/websites` 的 `Idempotency-Key`。同批已收录与回收站条目经 `POST /websites/preview` 标为跳过，不发创建请求；单项失败保留错误信息并仅可重试该行。失败重试沿用首次请求的同一幂等键及同一请求体，由服务端同键重放返回原结果或原错误；已成功项不再次提交。服务端已落库而客户端收到 503 时，同键同内容重试复用原网站记录，不产生重复条目；放弃重试或关闭弹窗不会自动重放请求。
+
+## R04 发现结果历史、导出与失败修正重试（2026-12-23）
+
+- `GET /api/v1/discovery-history?page=&page_size=` 分页读取发现结果确认收录历史，默认 `page=1`、`page_size=20`（1～100），按批次 ID 倒序返回 `{items, total, page, page_size}`。`items` 为摘要，仅包含 `id`、`created_at`、`task_id`、`parent_id`、`status`、`total`、`submitted`、`succeeded`、`failed`，不返回 `payload` 或 `rows`；任务仍存在时 `status` 以任务当前状态为准，任务历史清理后保留最后状态。
+- `GET /api/v1/discovery-history/{batch_id}` 返回完整批次详情及 `rows`：每行包含提交快照字段 `url`、`name`、`description`、`type`、`category_id`、`category`、`status`（`ready`/`exists`/`trash`）、`reason`、`owner`、`contact`、`selected` 与 `result`（`null` 或 `{status, message, finished_at}`，状态为 `queued`/`running`/`succeeded`/`failed`/`skipped`）。不存在或已清理返回 404 `DISCOVERY_HISTORY_MISSING`。
+- `POST /api/v1/discovery-history/{batch_id}/retry` 需 UUID `Idempotency-Key`，请求体 `{items:[{url,name,description,category_id,owner,contact,type,reason,category}]}`，1～100 条且规范化后的网址不可重复，否则返回 422 `INVALID_INPUT`；仅接受原批次中已勾选且 `result.status="failed"` 的网址，修正后的字段随重试任务写入新子批次，新子批次 `parent_id` 指向原批次，原批次快照与结果不变。成功返回 202 `{task_id}`；同键同内容重放返回原任务，同键异内容返回 409 `IDEMPOTENCY_CONFLICT`；越权/未勾选/成功项返回 409 `RETRY_NOT_ALLOWED`；无失败项返回 409 `NO_FAILURES`；批次不存在返回 409 `DISCOVERY_HISTORY_MISSING`；存在未完成恢复任务返回 409 `TASK_CONFLICT`。
+- `POST /api/v1/tasks/import` 新增可选字段 `discovery: {rows:[DiscoveryRow]}`。提供时须满足 1～100 行、网址不重复、至少一项 `selected=true`，且按行顺序的已勾选行必须与 `items` 一一对应：网址顺序一致，`name`/`description`/`owner`/`contact`/`category_id` 与提交条目完全一致，已提交行 `status` 必须为 `ready`，否则 422。未提供 `discovery` 时保持旧导入行为且不创建历史批次；提供时历史批次与任务在同一事务登记，同键重放返回原任务且不重复建批次。执行检查点逐项把已提交行结果写入对应位置并更新 `succeeded`/`failed`/批次状态，取消时未处理的已提交行记为 `skipped`（消息“任务已取消”）；任务中心对导入任务的 `retry` 为失败项建立关联子批次。发现历史归入 `catalog` 模块。
+
+## OpenAPI 契约导出与前端类型生成（2026-12-23）
+
+- `scripts/export_openapi.py`（使用 `backend/.venv/Scripts/python.exe -X utf8 scripts/export_openapi.py`，默认写入 `frontend/openapi.json`，可传位置参数指定输出路径）离线导出 FastAPI OpenAPI 3.x 描述。脚本在隔离临时 SQLite、临时存储与备份目录及空 `ANYDOOR_METADATA_HOSTS` 下仅导入 `app.main.app` 并调用 `app.openapi()`，不进入 lifespan、不连接 `backend/catalog.db` 或外部服务、不启动后台任务；临时环境变量、存储/备份占位目录与 `sys.path` 在调用结束后恢复或随临时目录清理，不向工作库写入业务数据或运行状态。输出使用 UTF-8、`ensure_ascii=False`、`indent=2`、`sort_keys=True` 并以换行结尾，两次运行字节一致。当前契约含 65 条路径与 42 个 schema，HTTP 方法集合为 `GET/POST/PUT/DELETE`，包含 `DiscoverySnapshot`/`DiscoveryRetry`/`DiscoveryRow`/`ImportTask`/`TaskPlanDocument`/`TaskPlan`/`TaskCleanup` 等模型。
+- 前端 `frontend/package.json` 的 `devDependencies` 固定 `openapi-typescript ^7.13.0`（仅开发依赖，不进入生产 bundle），提供 `pnpm openapi:types`（等价于 `openapi-typescript openapi.json -o src/api/schema.d.ts`）从 `frontend/openapi.json` 生成 `frontend/src/api/schema.d.ts`。生成文件头部标明自动生成勿手改，包含全部 65 条路径、方法与 `components.schemas`；重新生成与仓库产物字节一致。现有 `frontend/src/api/*.ts` 仍保留运行时严格校验，生成类型作为可选契约参考，供后续接口模块按需引用；修改后端路由或 Pydantic 模型后须重新导出并生成类型，同步核对本文与 OpenAPI。
+- 验证由 `backend/tests/test_openapi_export.py` 覆盖：干净工作目录与预置环境变量下的离线隔离性、工作库未改动、两次输出与仓库产物字节一致、导出与实时 `app.openapi()` 完全一致、65 路径/方法/参数（含 `Idempotency-Key` 请求头与 `tasks?kind=cleanup`）/关键 schema（含 `ImportTask.discovery` 引用 `DiscoverySnapshot`、`TaskPlan.kind` 含 `cleanup` 不含 `restore`）、`schema.d.ts` 生成头/路径/类型断言、运行时源码未引入该类型文件，以及 `package.json`/`pnpm-lock.yaml` 开发依赖与脚本配置。
