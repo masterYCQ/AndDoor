@@ -111,6 +111,61 @@ def _insert_queued_task(
     return ident
 
 
+def test_next_job_skips_restore_until_protective_backup_is_terminal(
+    client, tmp_path
+) -> None:
+    """保护性备份未就绪时跳过恢复，并继续扫描其他类型任务。"""
+    from app.core.database import sessions
+    from app.repositories import tasks as repo
+
+    backup_id = "018f0000-0000-7000-8000-000000000101"
+    restore_id = "018f0000-0000-7000-8000-000000000102"
+    refresh_id = "018f0000-0000-7000-8000-000000000103"
+    now = datetime.now(UTC).isoformat()
+    db_path = tmp_path / "test.db"
+    with sqlite3.connect(db_path) as db:
+        for ident, kind, origin, target in (
+            (backup_id, "backup", "protection", str(uuid4())),
+            (restore_id, "restore", "manual", backup_id),
+            (refresh_id, "refresh", "manual", str(uuid4())),
+        ):
+            db.execute(
+                "INSERT INTO tasks(id,kind,origin,status,version,created_at,total,"
+                "succeeded,failed) VALUES(?,?,?,?,?,?,?,?,?)",
+                (ident, kind, origin, "queued", 1, now, 1, 0, 0),
+            )
+            db.execute(
+                "INSERT INTO task_items(task_id,position,operation_id,site_id,"
+                "site_version,status,message,attempts) VALUES(?,?,?,?,?,?,?,0)",
+                (ident, 0, str(uuid4()), target, 0, "queued", ""),
+            )
+
+    async def selected(*kinds: str) -> tuple[str, str] | None:
+        async with sessions() as db:
+            job = await repo.next_job(db, allowed_kinds=kinds)
+        return None if job is None else (str(job["id"]), str(job["kind"]))
+
+    for pending in ("queued", "running", "pausing", "paused", "cancelling"):
+        with sqlite3.connect(db_path) as db:
+            db.execute("UPDATE tasks SET status=? WHERE id=?", (pending, backup_id))
+        assert client.portal.call(selected, "restore") is None
+        assert client.portal.call(selected, "restore", "refresh") == (refresh_id, "refresh")
+
+    for terminal in ("succeeded", "failed", "cancelled", "interrupted"):
+        with sqlite3.connect(db_path) as db:
+            db.execute("UPDATE tasks SET status=? WHERE id=?", (terminal, backup_id))
+        assert client.portal.call(selected, "restore") == (restore_id, "restore")
+
+    # 保护性备份记录缺失时不再阻塞恢复，兼容既有任务数据。
+    with sqlite3.connect(db_path) as db:
+        db.execute("UPDATE tasks SET status='queued' WHERE id=?", (backup_id,))
+        db.execute(
+            "UPDATE task_items SET site_id=? WHERE task_id=?",
+            (str(uuid4()), restore_id),
+        )
+    assert client.portal.call(selected, "restore") == (restore_id, "restore")
+
+
 async def _task_status(task_id: str) -> str:
     from app.core.database import sessions
     from app.repositories import tasks as repo

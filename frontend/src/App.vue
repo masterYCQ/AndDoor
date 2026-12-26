@@ -65,6 +65,13 @@ const preferences = computed(()=>({
 }))
 const regular=computed(()=>frequentList(frequent.value,Date.now(),new Set(sites.value.filter(s=>!s.deleted_at).map(s=>s.id))))
 const {busy:searching,failed:searchFailed}=useWebsiteSearch(sites,groups,version,query,preferences,matched)
+const siteGrid = ref<{ openDetail: (site: Site) => void }>()
+/** 统计中心排行中的“查看详情”切回网站目录并打开该站详情弹窗。 */
+async function showSiteDetail(site: Site) {
+  switchTab(0)
+  await nextTick()
+  siteGrid.value?.openDetail(site)
+}
 const search = ref<HTMLInputElement>()
 const dialog = ref<HTMLDialogElement>()
 const loading = ref(true)
@@ -485,7 +492,8 @@ onUnmounted(()=>{
       <BatchImport :groups="groups" @updated="switchTab(0);refresh()" @trash="switchTab(2)"/></div>
     <p v-if="syncStatus && !loading && !error" aria-live="polite">{{ syncStatus }}</p>
     <p v-if="overviewError && (statistics || (showHome && home.visible.includes('overview')))" role="alert">{{ overviewError }} <button @click="retryOverview++">重试统计</button></p>
-    <StatisticsCenter v-if="statistics && overview" :overview="overview" :groups="groups" :sites="sites" @category="browseCategory" @select="switchTab" @manage="manageScope" />
+    <StatisticsCenter v-if="statistics && overview" :overview="overview" :groups="groups" :sites="sites" :favorites="favorites" @category="browseCategory" @select="switchTab" @manage="manageScope"
+      @visit="visit" @favorite="favorite" @detail="showSiteDetail" @edit="(site: Site) => openForm('编辑网站', site)" />
     <div v-if="governance" class="row">
       <span>治理清单：{{ governance.name }} · 进入时的 {{ governance.ids.size }} 个网站</span>
       <button @click="switchTab(0)">退出清单</button>
@@ -537,7 +545,7 @@ onUnmounted(()=>{
         <footer><button autofocus>取消</button><button class="primary" @click="removeRecent()">确认清空</button></footer>
       </form>
     </dialog>
-    <SiteGrid v-if="!statistics" :unverified="offline || needsVerification" :governance="!!governance" :query="query.trim()" :ranks="team ? ranks : undefined" :recent="recent" @visit="visit" @remove-recent="removeRecent" :sites="visible" :groups="groups" :version="version" :category="selected" :filtered="!!query.trim() || !!owner || !!governance"
+    <SiteGrid v-if="!statistics" ref="siteGrid" :unverified="offline || needsVerification" :governance="!!governance" :query="query.trim()" :ranks="team ? ranks : undefined" :recent="recent" @visit="visit" @remove-recent="removeRecent" :sites="visible" :groups="groups" :version="version" :category="selected" :filtered="!!query.trim() || !!owner || !!governance"
       :tab="tab" :favorites="favorites" :reload="refresh" @reorder-favorites="saveFavorites" @favorite="favorite" @edit="openForm"/>
     <dialog ref="dialog" aria-labelledby="dialog-title" @close="stopInspect" @cancel.prevent="!busy && !checkingConflict && dialog?.close()">
       <form @submit.prevent="submit"><div class="row"><h2 id="dialog-title">{{ action }}</h2><button type="button" aria-label="关闭" :disabled="busy || checkingConflict" @click="dialog?.close()"><X/></button></div>

@@ -215,6 +215,12 @@ function open(title: typeof panel.value, site?: Site) {
   clearOwner.value = clearContact.value = false;
   if (!modal.value?.open) modal.value?.showModal();
 }
+/** 供外部切换视图后直接打开某网站详情；只读展示，不修改目录或选择。 */
+function openDetail(site: Site) {
+  const latest = props.sites.find(row => row.id === site.id) ?? site;
+  open("查看详情", latest);
+}
+defineExpose({ openDetail });
 function generateCovers() {
   const targets = picked.value.filter(canGenerateCover);
   const skipped = picked.value.length - targets.length;

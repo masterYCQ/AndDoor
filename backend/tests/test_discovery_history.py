@@ -115,7 +115,7 @@ def clean_snapshot(client, urls: list[str]) -> tuple[list[dict], dict]:
 
 
 def test_0016_migration_constraints_backup_revisions_and_downgrade(tmp_path, monkeypatch) -> None:
-    """0016 建立发现历史表与约束；备份版本覆盖 0008～0016，历史表不入备份，降级需保护性备份。"""
+    """0016 建立发现历史表与约束；备份版本覆盖 0008～0018，历史表不入备份，降级需保护性备份。"""
     from alembic import command as alembic_command
     from alembic.config import Config
     from alembic.script import ScriptDirectory
@@ -125,8 +125,8 @@ def test_0016_migration_constraints_backup_revisions_and_downgrade(tmp_path, mon
     from app.core import database
     from app.repositories.backup import BACKUP_REVISIONS, CURRENT_BACKUP_REVISION, TABLES
 
-    assert BACKUP_REVISIONS == tuple(f"{year:04d}" for year in range(8, 17))
-    assert CURRENT_BACKUP_REVISION == "0016"
+    assert BACKUP_REVISIONS == tuple(f"{year:04d}" for year in range(8, 19))
+    assert CURRENT_BACKUP_REVISION == "0018"
     assert "discovery_batches" not in {table.name for table in TABLES}
     db_path = tmp_path / "discovery-migration.db"
     url = "sqlite+aiosqlite:///" + db_path.as_posix()
@@ -494,7 +494,7 @@ def test_cancel_marks_unprocessed_skipped_and_cleanup_preserves_history(client, 
 
 
 def test_backup_revision_0016_excludes_discovery_and_verifies_old_0015_package(client, tmp_path, monkeypatch) -> None:
-    """新逻辑备份记录 revision 0016 且不含发现历史；保留快照文件可兼容校验旧 0015 包。"""
+    """新逻辑备份记录 revision 0018 且不含发现历史；保留快照文件可兼容校验旧 0015 包。"""
     from app.services import backup as backup_service
     from app.services.restore_preview import _read
 
@@ -510,7 +510,7 @@ def test_backup_revision_0016_excludes_discovery_and_verifies_old_0015_package(c
     client.portal.call(backup_service.create_package, backup_root, identifier, client.app.state.storage)
     package = backup_root / f"{identifier}.zip"
     manifest = backup_service.verify_package(package)
-    assert manifest["revision"] == "0016"
+    assert manifest["revision"] == "0018"
     assert "discovery_batches" not in manifest["counts"]
     data = _read(package)
     assert "discovery_batches" not in data

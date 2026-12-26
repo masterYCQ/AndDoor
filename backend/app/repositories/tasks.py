@@ -216,7 +216,7 @@ async def next_job(
     allowed_kinds: tuple[str, ...] | None = None,
     excluded_tasks: set[str] | None = None,
 ) -> dict[str, Any] | None:
-    """按编号选择可领取任务，跳过达到并发上限或已有在途条目的任务。"""
+    """按编号选择可领取任务，跳过未就绪恢复与已有在途条目的任务。"""
     kinds = TASK_KINDS if allowed_kinds is None else allowed_kinds
     if not kinds:
         return None
@@ -226,8 +226,29 @@ async def next_job(
     )
     if excluded_tasks:
         query = query.where(tasks.c.id.not_in(list(excluded_tasks)))
-    row = (await db.execute(query.order_by(tasks.c.id).limit(1))).mappings().first()
-    return dict(row) if row else None
+    # 恢复条目依赖前置保护性备份成功；其他工作线程不得抢先领取未就绪的恢复。
+    rows = (await db.execute(query.order_by(tasks.c.id))).mappings()
+    for row in rows:
+        job = dict(row)
+        if job["kind"] != "restore":
+            return job
+        protection = (
+            await db.execute(
+                select(items.c.site_id)
+                .where(items.c.task_id == job["id"], items.c.status.in_(("queued", "running")))
+                .order_by(items.c.position)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if protection is None:
+            return job
+        state = await db.scalar(
+            select(tasks.c.status).where(tasks.c.id == str(protection))
+        )
+        if state in (None, "succeeded", "failed", "cancelled", "interrupted"):
+            return job
+        # 保护性备份仍在排队或执行时继续扫描后续任务，不能阻塞其他类型任务。
+    return None
 
 
 async def next_item(db: AsyncSession, task_id: str) -> dict[str, Any] | None:

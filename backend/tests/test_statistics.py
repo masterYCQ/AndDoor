@@ -623,46 +623,126 @@ def test_category_analysis_current_attribution_zero_fill_ties_and_period_validat
     assert client.get("statistics/categories?start=2026-12-19&end=2026-12-19").status_code == 200
 
 
+def _uuid7_at(moment: datetime, suffix: int) -> str:
+    """按毫秒时间生成与生产 UUID v7 同格式的主键，便于测试收录时间边界。"""
+    timestamp = f"{int(moment.timestamp() * 1000):012x}"
+    return f"{timestamp[:8]}-{timestamp[8:]}-7000-8000-{suffix:012x}"
+
+
 def test_inactive_sites_threshold_boundaries_never_visited_trash_and_settings(
     client, tmp_path, monkeypatch
 ) -> None:
-    """Inactive list: default 90, boundaries, never-visited/trash exclusion and settings linkage."""
+    """长期未访问按最后访问或从未访问的收录时间判定，排除回收站与未知主键。"""
     from app.services import management
 
     now = datetime(2026, 12, 19, 2, 30, tzinfo=UTC)
     monkeypatch.setattr(management, "ranking_now", lambda: now)
     default = client.get("catalog").json()["data"]["categories"][0]["id"]
-    created = {}
-    for name in ("exact90", "over89", "older", "never", "trashed", "exact1"):
-        created[name] = create_site(client, f"https://inactive-{name}.example.com", name, default)
+    created: dict[str, str] = {}
+    nine_days = now - timedelta(days=90)
+    one_day = now - timedelta(days=1)
+    identifiers = {
+        "exact90": _uuid7_at(nine_days, 1),
+        "over89": _uuid7_at(nine_days + timedelta(milliseconds=1), 2),
+        "older": _uuid7_at(nine_days - timedelta(days=30), 3),
+        "never_old": _uuid7_at(nine_days - timedelta(milliseconds=1), 4),
+        "never_exact": _uuid7_at(nine_days, 5),
+        "never_new": _uuid7_at(nine_days + timedelta(milliseconds=1), 6),
+        "never_missing_last": _uuid7_at(nine_days, 7),
+        "never_legacy_id": "00000000-0000-4000-8000-000000000008",
+        "never_trashed": _uuid7_at(nine_days - timedelta(days=1), 9),
+        "never_restore_old": _uuid7_at(nine_days - timedelta(days=2), 10),
+        "trashed": _uuid7_at(nine_days - timedelta(days=30), 11),
+        "exact1": _uuid7_at(one_day, 12),
+    }
+    # 生产目录通过新增接口生成 UUIDv7；这里按已知秒点创建后再替换主键，模拟历史录入时刻。
+    for name, identifier in identifiers.items():
+        created[name] = create_site(
+            client, f"https://inactive-{name}.example.com", name, default
+        )
     db_path = tmp_path / "test.db"
-    exact90 = (now - timedelta(days=90)).isoformat()
-    almost90 = (now - timedelta(days=90) + timedelta(seconds=1)).isoformat()
-    exact1 = (now - timedelta(days=1)).isoformat()
+    exact90 = nine_days.isoformat()
+    almost90 = (nine_days + timedelta(seconds=1)).isoformat()
+    exact1 = one_day.isoformat()
     with sqlite3.connect(db_path) as db:
+        # 先解除外键约束，统一替换为可控 UUIDv7 主键并保留关联分类和访问统计。
+        db.execute("PRAGMA foreign_keys=OFF")
+        for name, identifier in identifiers.items():
+            db.execute(
+                "UPDATE websites SET id=? WHERE id=?",
+                (identifier, created[name]),
+            )
+        db.execute("PRAGMA foreign_keys=ON")
         db.executemany(
             "UPDATE websites SET visit_count=?, last_visit=? WHERE id=?",
             [
-                (1, exact90, created["exact90"]),
-                (1, almost90, created["over89"]),
-                (3, "2026-01-01T00:00:00+00:00", created["older"]),
-                (0, "", created["never"]),
-                (1, "2026-01-02T00:00:00+00:00", created["trashed"]),
-                (1, exact1, created["exact1"]),
+                (1, exact90, identifiers["exact90"]),
+                (1, almost90, identifiers["over89"]),
+                (3, "2026-01-01T00:00:00+00:00", identifiers["older"]),
+                (1, "2026-01-02T00:00:00+00:00", identifiers["trashed"]),
+                (1, exact1, identifiers["exact1"]),
             ],
         )
-    assert client.delete(
-        f"websites/{created['trashed']}?version=1", headers=headers()
-    ).status_code == 200
+    deleted = client.delete(
+        f"websites/{identifiers['trashed']}?version=1", headers=headers()
+    )
+    assert deleted.status_code == 200, deleted.text
+    deleted_restorable = client.delete(
+        f"websites/{identifiers['never_restore_old']}?version=1", headers=headers()
+    )
+    assert deleted_restorable.status_code == 200, deleted_restorable.text
+    deleted_never = client.delete(
+        f"websites/{identifiers['never_trashed']}?version=1", headers=headers()
+    )
+    assert deleted_never.status_code == 200, deleted_never.text
+    restorable = next(
+        item
+        for item in client.get("catalog?page_size=200").json()["data"]["items"]
+        if item["id"] == identifiers["never_restore_old"]
+    )
+    restored = client.post(
+        f"recycle-bin/{identifiers['never_restore_old']}/restore",
+        json={"version": restorable["version"]},
+        headers=headers(),
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["data"]["id"] == identifiers["never_restore_old"]
+    restored_row = next(
+        item
+        for item in client.get("catalog?page_size=200").json()["data"]["items"]
+        if item["id"] == identifiers["never_restore_old"]
+    )
+    assert restored_row["deleted_at"] is None and restored_row["visit_count"] == 0
 
     report = client.get("statistics/inactive")
     assert report.status_code == 200, report.text
     data = report.json()["data"]
     assert data["version"] == 1 and data["days"] == 90
-    assert set(data["ids"]) == {created["older"], created["exact90"]}
-    assert len(data["ids"]) == 2
-    assert created["never"] not in data["ids"] and created["trashed"] not in data["ids"]
-    assert created["over89"] not in data["ids"]
+    assert set(data["ids"]) == {
+        identifiers["older"],
+        identifiers["exact90"],
+        identifiers["never_old"],
+        identifiers["never_exact"],
+        identifiers["never_missing_last"],
+        identifiers["never_restore_old"],
+    }
+    never_expect = {
+        identifiers["never_old"],
+        identifiers["never_exact"],
+        identifiers["never_missing_last"],
+        identifiers["never_restore_old"],
+    }
+    assert [identifier for identifier in data["ids"] if identifier in never_expect] == sorted(
+        never_expect, key=lambda identifier: (identifier[:13], identifier)
+    )
+    for absent in (
+        "over89",
+        "never_new",
+        "never_legacy_id",
+        "never_trashed",
+        "trashed",
+    ):
+        assert identifiers[absent] not in data["ids"], absent
 
     settings = client.get("settings").json()["data"]
     assert settings["settings"]["inactive_days"] == 90
@@ -678,14 +758,21 @@ def test_inactive_sites_threshold_boundaries_never_visited_trash_and_settings(
     assert saved.status_code == 200, saved.text
     changed = client.get("statistics/inactive").json()["data"]
     assert changed["version"] == 2 and changed["days"] == 1
-    # over89 仅比 90 天晚 1 秒，在阈值改为 1 天后也属于长期未访问；恰满 1 天仅精确匹配边界。
+    # 阈值改为 1 天后，稍晚于 90 天的站点同样进入清单，而不足 1 天的从未访问站仍排除。
     assert set(changed["ids"]) == {
-        created["older"],
-        created["exact90"],
-        created["over89"],
-        created["exact1"],
+        identifiers["older"],
+        identifiers["exact90"],
+        identifiers["over89"],
+        identifiers["never_old"],
+        identifiers["never_exact"],
+        identifiers["never_new"],
+        identifiers["never_missing_last"],
+        identifiers["never_restore_old"],
+        identifiers["exact1"],
     }
-    assert len(changed["ids"]) == 4
+    assert len(changed["ids"]) == 9
+    assert identifiers["never_legacy_id"] not in changed["ids"]
+    assert identifiers["never_trashed"] not in changed["ids"]
 
     old_payload = {k: v for k, v in settings["settings"].items() if k != "inactive_days"}
     old_payload["name"] = "keep-threshold"

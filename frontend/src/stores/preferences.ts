@@ -6,7 +6,7 @@ const KEY = 'anydoor.preferences.v1'
 const displayDefaults = {
   theme: 'system', accent: '#2563eb', layout: 'cards', size: 'medium',
   target: '_blank', covers: true, description: true, address: true, owner: true, visits: false,
-  effects: '', sound: false, muted: false, volume: 30,
+  effects: 'auto', sound: false, muted: false, volume: 30,
   iconBackground: '', iconShape: 'default', iconScale: 100, iconPadding: 0, iconTint: false,
 }
 const defaults: typeof displayDefaults & { fallbackIcon: FallbackIconStyle } = {
@@ -24,7 +24,7 @@ function decode(raw: string | null) {
   for (const [key, options] of [
     ['theme', ['system', 'light', 'dark']], ['layout', ['cards', 'masonry', 'dial', 'list', 'compact']],
     ['size', ['small', 'medium', 'large']], ['target', ['_blank', '_self']],
-    ['effects', ['', 'auto', 'L0', 'L1', 'L2', 'L3', 'L4']],
+    ['effects', ['auto', 'L0', 'L1', 'L2', 'L3', 'L4']],
     ['iconShape', ['default', 'round', 'rounded', 'original']],
   ] as const) {
     const field: unknown = Reflect.get(value, key)

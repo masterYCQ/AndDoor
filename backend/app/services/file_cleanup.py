@@ -1,4 +1,4 @@
-"""R27 文件清理：过期临时/导出文件、无引用登记文件的预览与二次确认清理。"""
+"""R27 文件清理：过期临时/导出文件的自动与二次确认清理、无引用登记文件预览与清理。"""
 
 import asyncio
 import os
@@ -12,11 +12,13 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import sessions
+from app.core.request_log import current_request_id
 from app.core.runtime_logging import log_event
 from app.repositories import files as file_repo
 from app.repositories import service_state
 from app.repositories.file_usage import unreferenced_by_ids, unreferenced_files, unreferenced_totals
 from app.repositories.icon_library import LIBRARY_KEY, library_file_ids, parse_library
+from app.repositories.operation_audit import record_operation
 from app.repositories.recycle import lock_catalog
 from app.repositories.settings import settings
 from app.schemas.storage import (
@@ -350,13 +352,55 @@ async def record_check(storage: Storage, backup_root: Path) -> FileCleanupReport
     return report
 
 
+async def purge_expired_files(
+    storage: Storage, backup_root: Path, now: datetime | None = None
+) -> tuple[int, int, int]:
+    """按当前保留期清理过期临时与导出文件，返回临时数、导出数与释放字节数。
+
+    只处理 tmp/exports 目录内命名规范且早于截止时间的普通文件；无引用登记文件
+    仍由成员预览并二次确认清理。仅在实际删除文件时记录运行日志事件。
+    """
+    moment = now or datetime.now(UTC)
+    root = cleanup_root(storage, backup_root)
+    async with sessions() as db:
+        hours = (await read_config(db)).temp_retention_hours
+    deleted_temp, deleted_exports, freed = await _purge_temporary(root, hours, moment)
+    if deleted_temp or deleted_exports:
+        log_event(
+            "files",
+            "file_cleanup_auto",
+            "info",
+            message=(
+                f"定期自动清理过期临时文件 {deleted_temp} 个、"
+                f"导出文件 {deleted_exports} 个，释放 {freed} 字节"
+            ),
+        )
+    return deleted_temp, deleted_exports, freed
+
+
 async def monitor_file_cleanup(storage: Storage, backup_root: Path) -> None:
-    """定期检查无引用与过期临时文件并记录摘要；失败只记录异常类型。"""
+    """定期自动清理过期临时/导出文件并记录检查摘要；首轮只检查，失败只记录异常类型。
+
+    首轮不删除文件，避免启动瞬间与正在进行的成员操作竞态；此后每轮先清理再记录摘要，
+    两项互不影响，任一项失败均写固定脱敏事件。
+    """
+    first_round = True
     while True:
+        if not first_round:
+            try:
+                await purge_expired_files(storage, backup_root)
+            except (OSError, ValueError, RuntimeError):
+                log_event(
+                    "files",
+                    "file_cleanup_auto_error",
+                    "error",
+                    message="定期自动清理临时与导出文件失败",
+                )
         try:
             await record_check(storage, backup_root)
         except (OSError, ValueError, RuntimeError):
             log_event("files", "file_cleanup_check_error", "error", message="定期文件检查失败")
+        first_round = False
         await asyncio.sleep(CHECK_SECONDS)
 
 
@@ -422,4 +466,7 @@ async def clean_idempotent(
                 raise Conflict("IDEMPOTENCY_CONFLICT", "请求标识已用于不同操作")
             return FileCleanupResult.model_validate_json(known[1])
         await remember(db, key, fingerprint, result.model_dump_json())
+        await record_operation(
+            db, "file-cleanup", "", request_id=current_request_id.get(), task_id=None
+        )
     return result

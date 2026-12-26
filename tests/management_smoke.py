@@ -23,8 +23,11 @@ def check_management(browser, url):
 
     group = create("categories", {"name": "测试目录"})
     create("categories", {"name": "归档"})
+    site_ids = {}
     for name in ("alpha", "beta", "gamma"):
-        create("websites", {"name": name, "url": name + ".example.com", "category_id": group})
+        site_ids[name] = create(
+            "websites", {"name": name, "url": name + ".example.com", "category_id": group}
+        )
 
     def click(label, page=admin):
         page.get_by_role("button", name=label, exact=True).click()
@@ -217,6 +220,14 @@ def check_management(browser, url):
     click("清空最近访问", peer)
     click("确认清空", peer)
     expect(peer.locator("article")).to_have_count(0)
+    assert peer.evaluate("JSON.parse(localStorage.getItem('anydoor.recent.v1') || '{}')") == {}
+    frequency_key = "anydoor.frequency.v1"
+    assert list(peer.evaluate(f"Object.keys(JSON.parse(localStorage.getItem('{frequency_key}') || '{{}}'))")) == [
+        site_ids["gamma"]
+    ]
+    assert peer.evaluate(
+        f"JSON.parse(localStorage.getItem('{frequency_key}') || '{{}}')['{site_ids['gamma']}']?.length"
+    ) >= 1
     click("常用网站", peer)
     expect(peer.locator("article")).to_have_count(1)
     assert peer.evaluate("document.documentElement.scrollWidth<=innerWidth")

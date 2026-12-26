@@ -125,7 +125,7 @@ def check(browser: Browser, origin: str) -> None:
     peer.goto(origin)
     cards = page.locator("article")
     expect(cards).to_have_count(1)
-    assert page.evaluate("document.documentElement.dataset.motion") == "2", "首次应显示 L2 标准"
+    assert page.evaluate("document.documentElement.dataset.motion") == "3", "首次应使用 Auto 上限 L3"
     assert page.evaluate("window.__audio") == {"created": 0, "closed": 0, "started": 0}
 
     page.get_by_role("button", name="个人设置", exact=True).click()
@@ -141,6 +141,7 @@ def check(browser: Browser, origin: str) -> None:
     expect(dialog.get_by_label("维护责任人", exact=True)).to_be_checked()
     expect(dialog.get_by_label("访问次数", exact=True)).not_to_be_checked()
     expect(dialog.get_by_label("开启音效")).not_to_be_checked()
+    expect(dialog.get_by_label("视觉特效")).to_have_value("auto")
     assert page.evaluate("document.documentElement.dataset.theme") in ("light", "dark")
 
     # 主题色与浅色主题即时生效。
@@ -343,8 +344,8 @@ def check(browser: Browser, origin: str) -> None:
     expect(dialog.get_by_label("描述", exact=True)).to_be_checked()
     expect(dialog.get_by_label("开启音效")).not_to_be_checked()
     expect(dialog.locator("img[alt='当前背景预览']")).to_have_count(0)
-    expect(dialog.get_by_label("视觉特效")).to_have_value("")
-    expect(page.locator("html")).to_have_attribute("data-motion", "2")
+    expect(dialog.get_by_label("视觉特效")).to_have_value("auto")
+    expect(page.locator("html")).to_have_attribute("data-motion", "3")
     expect(page.get_by_role("region", name="统计概览")).to_be_visible()
     assert (
         page.evaluate(
@@ -358,7 +359,24 @@ def check(browser: Browser, origin: str) -> None:
     assert page.evaluate("localStorage.getItem('anydoor.recent.v1')") == recent_before
     page.keyboard.press("Escape")
 
+    # 旧版偏好仍保存 effects="" 时，加载后自动迁移为 Auto，并沿用能力上限。
+    page.evaluate(
+        "() => {"
+        "  const raw = JSON.parse(localStorage.getItem('anydoor.preferences.v1') || '{}');"
+        "  raw.effects = '';"
+        "  localStorage.setItem('anydoor.preferences.v1', JSON.stringify(raw));"
+        "}"
+    )
+    page.reload()
+    expect(cards).to_have_count(1)
+    assert page.evaluate("document.documentElement.dataset.motion") == "3"
+    page.get_by_role("button", name="个人设置", exact=True).click()
+    dialog = page.get_by_role("dialog", name="个人设置")
+    expect(dialog.get_by_label("视觉特效")).to_have_value("auto")
+    expect(dialog).to_contain_text("当前目录：L3 高级")
+
     # 移动端无横向溢出。
+    page.keyboard.press("Escape")
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     # 失败存储降级：禁用 localStorage 后设置仍可在当前页面生效并提示。

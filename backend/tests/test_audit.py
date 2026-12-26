@@ -747,10 +747,18 @@ def test_request_log_module_classification_covers_api_routes_and_boundaries() ->
         "/api/v1/task-policies": "tasks",
         "/api/v1/recycle-bin/expired": "catalog",
         "/api/v1/recycle-bin/{site_id}/restore": "catalog",
+        "/api/v1/storage/status": "files",
+        "/api/v1/storage/migrate": "files",
+        "/api/v1/files/cleanup": "files",
+        "/api/v1/files/cleanup/policy": "files",
+        "/api/v1/backups/expire": "backups",
         # 既有边界和代表路由保持原归类。
         "/api/v1/events": "other",
         "/api/v1/logs/requests": "other",
         "/api/v1/logs/operations": "other",
+        "/api/v1/logs/runtime": "other",
+        "/api/v1/logs/runtime/policy": "other",
+        "/api/v1/logs/runtime/maintenance": "other",
         "/api/v1/backups": "backups",
         "/api/v1/backup-plan": "backups",
         "/api/v1/backups/upload": "backups",
@@ -783,15 +791,16 @@ def test_request_log_module_classification_covers_api_routes_and_boundaries() ->
     assert _module("/api/v1/unknown-resource") == "other"
     assert _module("/api/v1/websites/{site_id}/icon-preview") == "catalog"
 
-    # 对照当前应用 OpenAPI：全部路径均有归类，仅 events 与 logs 自身留在 other。
+    # 对照当前应用 OpenAPI：全部路径均有归类，events 与日志自身留在 other。
     paths = sorted(app.openapi()["paths"])
-    assert len(paths) == 65
+    assert len(paths) == 73
     counts = Counter(_module(path) for path in paths)
     assert counts == {
-        "backups": 8, "files": 10, "catalog": 22, "other": 3, "statistics": 6, "tasks": 16,
+        "backups": 9, "files": 14, "catalog": 22, "other": 6, "statistics": 6, "tasks": 16,
     }
     assert [path for path in paths if _module(path) == "other"] == [
         "/api/v1/events", "/api/v1/logs/operations", "/api/v1/logs/requests",
+        "/api/v1/logs/runtime", "/api/v1/logs/runtime/maintenance", "/api/v1/logs/runtime/policy",
     ]
     assert all(LogFilter(module=_module(path)).module == _module(path) for path in paths)
 
@@ -808,6 +817,12 @@ def test_request_log_module_classification_covers_api_routes_and_boundaries() ->
         ("GET", "/api/v1/discovery-history", 200),
         ("GET", "/api/v1/discovery-history/{batch_id}", 200),
         ("POST", "/api/v1/discovery-history/{batch_id}/retry", 202),
+        ("GET", "/api/v1/storage/status", 200),
+        ("POST", "/api/v1/storage/migrate", 202),
+        ("GET", "/api/v1/files/cleanup", 200),
+        ("PUT", "/api/v1/files/cleanup/policy", 200),
+        ("POST", "/api/v1/files/cleanup", 200),
+        ("POST", "/api/v1/backups/expire", 200),
         ("GET", "/api/v1/backups", 200),
         ("GET", "/api/v1/statistics/overview", 200),
         ("GET", "/api/v1/events", 200),
@@ -827,6 +842,8 @@ def test_request_log_module_classification_covers_api_routes_and_boundaries() ->
     ]
     assert {item["route"] for item in log.page(LogFilter(module="files"))["items"]} == {
         "/api/v1/icon-library", "/api/v1/icon-library/{library_id}",
+        "/api/v1/storage/status", "/api/v1/storage/migrate",
+        "/api/v1/files/cleanup", "/api/v1/files/cleanup/policy",
     }
     assert {item["route"] for item in log.page(LogFilter(module="tasks"))["items"]} == {
         "/api/v1/task-plans", "/api/v1/task-plans/{plan_id}/run", "/api/v1/task-policies",
@@ -839,7 +856,7 @@ def test_request_log_module_classification_covers_api_routes_and_boundaries() ->
     assert {item["route"] for item in log.page(LogFilter(module="other"))["items"]} == {
         "/api/v1/events",
     }
-    assert log.page(LogFilter(module="backups"))["total"] == 1
+    assert log.page(LogFilter(module="backups"))["total"] == 2
     assert log.page(LogFilter(module="statistics"))["total"] == 1
 
 

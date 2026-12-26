@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import os
 import stat
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -22,6 +21,7 @@ from app.repositories.backups import (
 from app.repositories.operation_audit import record_operation
 from app.repositories.recycle import lock_catalog
 from app.repositories.tasks import pending_kinds, remember, task
+from app.services.backup_store import LocalBackupStore, backup_location
 from app.services.events import catalog_events
 
 logger = logging.getLogger(__name__)
@@ -38,8 +38,9 @@ async def _regular_file(path: Path) -> bool:
     return stat.S_ISREG(info.st_mode) and info.st_size > 0
 
 
-async def _candidates(root: Path, cutoff: datetime, limit: int, days: int) -> list[tuple[str, str]]:
+async def _candidates(root: Path | object, cutoff: datetime, limit: int, days: int) -> list[tuple[str, str]]:
     """在事务外读出到期且未锁定的成功备份，交由写锁内逐条复核。"""
+    store = backup_location(root)
     result: list[tuple[str, str]] = []
     seen_files: set[str] = set()
     async with sessions() as db:
@@ -57,14 +58,19 @@ async def _candidates(root: Path, cutoff: datetime, limit: int, days: int) -> li
         if ended.tzinfo is None or ended.astimezone(UTC) > cutoff:
             continue
         file_id = str(row["file_id"])
-        if file_id in seen_files or not await _regular_file(root / f"{file_id}.zip"):
+        if file_id in seen_files:
+            continue
+        if isinstance(store, LocalBackupStore):
+            if not await _regular_file(store.path(f"{file_id}.zip")):
+                continue
+        elif not await asyncio.to_thread(store.exists, f"{file_id}.zip"):
             continue
         seen_files.add(file_id)
         result.append((identifier, file_id))
     return result
 
 
-async def expire_backups(root: Path, now: datetime | None = None) -> int:
+async def expire_backups(root: Path | object, now: datetime | None = None) -> int:
     """逐批在写锁内重新核对保留期与锁定状态，失败时恢复已移走的原文件。"""
     deleted = 0
     moment = now or datetime.now(UTC)
@@ -91,13 +97,14 @@ async def expire_backups(root: Path, now: datetime | None = None) -> int:
 
 
 async def _expire_one(
-    root: Path, identifier: str, file_id: str, cutoff: datetime, days: int
+    root: Path | object, identifier: str, file_id: str, cutoff: datetime, days: int
 ) -> bool:
     """单个备份的到期清理：同事务核对锁、保留期、版本与文件，先移走再删除登记。"""
+    store = backup_location(root)
     key = str(uuid5(NAMESPACE_URL, f"backup-expire/{identifier}/{file_id}"))
     fingerprint = f"backup-expire/{identifier}"
-    source = root / f"{file_id}.zip"
-    tombstone = root / f".expiring-{identifier}-{uuid4().hex}.zip"
+    source_name = f"{file_id}.zip"
+    tombstone_name = f".expiring-{identifier}-{uuid4().hex}.zip"
     moved = False
     committed = False
     try:
@@ -121,12 +128,20 @@ async def _expire_one(
             _current, locked = state if state else (0, False)
             if locked or await backup_file_id(db, identifier) != file_id:
                 return False
-            if not await _regular_file(source):
-                return False
-            try:
-                await asyncio.to_thread(os.replace, source, tombstone)
-            except OSError:
-                return False
+            if isinstance(store, LocalBackupStore):
+                if not await _regular_file(store.path(source_name)):
+                    return False
+                try:
+                    await asyncio.to_thread(store.hide, source_name, tombstone_name)
+                except OSError:
+                    return False
+            else:
+                if not await asyncio.to_thread(store.exists, source_name):
+                    return False
+                try:
+                    await asyncio.to_thread(store.hide, source_name, tombstone_name)
+                except (OSError, RuntimeError):
+                    return False
             moved = True
             await delete_backup_rows(db, identifier)
             await remember(db, key, fingerprint, identifier)
@@ -135,19 +150,19 @@ async def _expire_one(
     finally:
         if not committed and moved:
             try:
-                await asyncio.to_thread(os.replace, tombstone, source)
-            except OSError as exc:
+                await asyncio.to_thread(store.unhide, tombstone_name, source_name)
+            except (OSError, RuntimeError) as exc:
                 logger.error("backup_restore_error=%s", type(exc).__name__)
     if moved:
         try:
-            await asyncio.to_thread(tombstone.unlink)
-        except OSError as exc:
+            await asyncio.to_thread(store.discard_hidden, tombstone_name)
+        except (OSError, RuntimeError) as exc:
             logger.error("backup_cleanup_error=%s", type(exc).__name__)
     log_event("backups", "backup_expired", "info", message="到期备份已按保留期自动清理", task_id=identifier)
     return True
 
 
-async def monitor_backup_expiry(root: Path) -> None:
+async def monitor_backup_expiry(root: Path | object) -> None:
     """独立检查到期备份；失败只记录异常类型，不向日志暴露文件名或备注。"""
     while True:
         try:

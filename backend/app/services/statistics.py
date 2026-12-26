@@ -159,11 +159,13 @@ async def website_statistics(db: AsyncSession, identifier: str) -> dict[str, Any
 
 
 async def inactive_sites(db: AsyncSession) -> dict[str, Any]:
-    """团队最后访问已满配置天数才进入长期未访问清单。"""
+    """按最后团队访问时间判定，从未访问时使用收录时间。"""
     from app.repositories.settings import site_settings
     from app.repositories.statistics import inactive_ids
 
     revision, policy = await site_settings(db)
     cutoff = management.ranking_now().astimezone(UTC) - timedelta(days=policy.inactive_days)
-    identifiers = await inactive_ids(db, cutoff.isoformat())
+    timestamp = f"{int(cutoff.timestamp() * 1000):012x}"
+    collection_cutoff = f"{timestamp[:8]}-{timestamp[8:]}"
+    identifiers = await inactive_ids(db, cutoff.isoformat(), collection_cutoff)
     return {"version": revision, "days": policy.inactive_days, "ids": identifiers}

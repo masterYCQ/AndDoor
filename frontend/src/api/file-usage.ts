@@ -57,7 +57,7 @@ export async function checkStorage(signal: AbortSignal) {
   const { data } = await api.get<{ data: unknown }>('/files/storage-check', { signal })
   const x = data.data
   if (!x || typeof x !== 'object' || !('storage_type' in x) ||
-      (x.storage_type !== 'local' && x.storage_type !== 'remote') ||
+      (x.storage_type !== 'local' && x.storage_type !== 's3' && x.storage_type !== 'remote') ||
       !('free' in x) || !(x.free === null || count(x.free)) ||
       !['root_exists', 'layout_valid', 'readable', 'writable', 'cleanup'].every(key =>
         key in x && typeof Reflect.get(x, key) === 'boolean')) throw Error('存储检查结果异常')

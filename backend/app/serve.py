@@ -60,6 +60,26 @@ def sqlite_file() -> Path | None:
     return path
 
 
+def prepare_local_root(path: Path | None) -> None:
+    """首次部署未显式配置本地存储目录时，为默认位置创建可写的 files 目录。"""
+    from pydantic import ValidationError
+
+    from app.services.files import StorageSettings
+
+    try:
+        configured = StorageSettings().anydoor_storage_root
+    except ValidationError:
+        # 显式配置的目录无效时留给启动阶段统一报告，不擅自改写到默认位置。
+        return
+    if configured is not None:
+        return
+    root = (ROOT / "data" / "files") if path is None else path.parent / "files"
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        raise SystemExit("本地文件目录不可用，请检查数据目录权限或配置 ANYDOOR_STORAGE_ROOT") from None
+
+
 async def check_revision(expected: str | None) -> None:
     """旧库、缺表或迁移中断均停止启动，不进入清理与任务循环。"""
     try:
@@ -99,6 +119,7 @@ def main() -> None:
         except (CommandError, SQLAlchemyError, OSError, RuntimeError, ValueError, ImportError):
             # 保留现场，禁止下一次启动重放部分迁移或输出数据库连接信息。
             raise SystemExit("初始化中断，请检查新库，禁止自动重试") from None
+        prepare_local_root(path)
         return
     if path is not None and not path.is_file():
         raise SystemExit("数据库文件不存在，请核对挂载或显式执行 --init")
@@ -113,6 +134,7 @@ def main() -> None:
     if not (ROOT.parent / "frontend/dist/index.html").is_file():
         raise SystemExit("缺少前端构建产物")
     asyncio.run(check_revision(scripts.get_current_head()))
+    prepare_local_root(path)
     settings = Deployment()
     uvicorn.run(
         "app.main:app",

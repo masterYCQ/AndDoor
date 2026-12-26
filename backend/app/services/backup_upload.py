@@ -17,6 +17,7 @@ from app.core.database import sessions
 from app.repositories import tasks
 from app.repositories.backups import replace_record
 from app.repositories.recycle import lock_catalog
+from app.services.backup_store import LocalBackupStore, backup_location
 from app.services.errors import Conflict
 from app.services.events import catalog_events
 from app.services.files import COVER_SIDE, FILE_PREFIX, ICON_SIDE, MAX_ICON
@@ -71,8 +72,9 @@ def validate_upload(path: Path) -> None:
             _validate_image(base64.b64decode(icon.split(",", 1)[1], validate=True), "PNG")
 
 
-async def register_upload(path: Path, root: Path, key: UUID, digest: str) -> str:
+async def register_upload(path: Path, root: Path | object, key: UUID, digest: str) -> str:
     """每次上传使用新编号，重试复用相同任务。业务目录不变。"""
+    store = backup_location(root)
     fingerprint = sha256(f"backup-upload:{digest}".encode()).hexdigest()
     try:
         await asyncio.to_thread(validate_upload, path)
@@ -80,7 +82,7 @@ async def register_upload(path: Path, root: Path, key: UUID, digest: str) -> str
         logger.warning("backup_validation_error=%s", type(exc).__name__)
         raise Conflict("BACKUP_INVALID", "备份格式、大小、数据关联或资源校验失败") from exc
     identifier = str(uuid7())
-    target = root / f"{identifier}.zip"
+    name = f"{identifier}.zip"
     async with sessions.begin() as db:
         await lock_catalog(db)
         known = await tasks.command_result(db, str(key))
@@ -107,7 +109,10 @@ async def register_upload(path: Path, root: Path, key: UUID, digest: str) -> str
             db, task_id, {"version": 0, "locked": True, "name": "上传备份", "note": ""}
         )
         await tasks.remember(db, str(key), fingerprint, task_id)
-        # 只在提交前发布已经校验的同盘临时文件，链接失败自动回滚登记。
-        await asyncio.to_thread(os.link, path, target)
+        if isinstance(store, LocalBackupStore):
+            # 只在提交前发布已经校验的同盘临时文件，链接失败自动回滚登记。
+            await asyncio.to_thread(os.link, path, store.path(name))
+        else:
+            await asyncio.to_thread(store.write_bytes, name, path.read_bytes())
     catalog_events.task_progress()
     return task_id

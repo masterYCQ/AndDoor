@@ -54,7 +54,7 @@ const checks = computed(() => {
     <p>点击清单进入批量管理。仅展示当前范围，不自动选中、合并或修改网站。</p>
     <p>默认封面指随网站名称和分类自动生成、尚未单独保存配置的封面。个人隐藏封面不会影响统计。</p>
     <p v-if="issue" role="alert">{{ issue }} <button @click="retry++">重试未访问清单</button></p>
-    <p v-else-if="inactivity">最后一次团队访问距今已满 {{ inactivity.days }} 天的列为长期未访问。从未访问的网站单列。</p>
+    <p v-else-if="inactivity">距最后一次团队访问已满 {{ inactivity.days }} 天的网站列为长期未访问。从未访问的网站从收录时起算。</p>
     <div class="checks">
       <button v-if="inactivity" :disabled="!inactivity.ids.length" @click="emit('manage','长期未访问',inactivity.ids)">长期未访问 · {{ inactivity.ids.length }}</button>
       <button v-for="check in checks" :key="check.name" :disabled="!check.ids.length"

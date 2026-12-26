@@ -416,7 +416,7 @@ def check_browser(browser: Browser, origin: str, tmp_path: Path) -> None:
     page.get_by_role("button", name="全局设置", exact=True).click()
     settings_dialog = page.get_by_role("dialog", name="全局设置")
     expect(settings_dialog).to_be_visible()
-    settings_dialog.get_by_label("备份保留天数（仅用于到期预览）").fill("45")
+    settings_dialog.get_by_label("备份保留天数（未锁定备份到期自动清理）").fill("45")
     settings_dialog.get_by_role("button", name="保存备份计划", exact=True).click()
     settings_dialog.get_by_role("button", name="确认变更全员备份计划", exact=True).click()
     page.wait_for_timeout(800)
@@ -426,6 +426,7 @@ def check_browser(browser: Browser, origin: str, tmp_path: Path) -> None:
     page.get_by_role("button", name="备份中心", exact=True).click()
     backup_dialog = page.get_by_role("dialog", name="备份中心")
     expect(backup_dialog).to_contain_text("保留 45 天", timeout=10000)
+    expect(backup_dialog).to_contain_text("将由系统按保留期自动清理")
     assert backup_zip.is_file() and backup_zip.stat().st_size > 0
     # 校验并预览网站差异。
     backup_dialog.locator("article", has_text="上线前备份").get_by_role(

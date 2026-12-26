@@ -121,6 +121,10 @@ onBeforeUnmount(stop)
     <p v-if="checkError" role="alert">{{ checkError }} <button @click="inspectStorage">重试存储检查</button></p>
     <section v-if="checkReport" aria-label="存储检查结果">
       <p v-if="checkReport.storage_type === 'remote'">当前部署标注为对象存储，本地目录读写探针不适用。</p>
+      <template v-else-if="checkReport.storage_type === 's3'">
+        <p role="status">S3 兼容对象存储检查：{{ checkReport.root_exists ? '存储桶可访问' : '存储桶不可访问' }}，{{ checkReport.readable ? '可读取' : '不可读取' }}，{{ checkReport.writable ? '可写入' : '不可写入' }}，{{ checkReport.cleanup ? '探针已清理' : '探针清理失败，请人工核对存储桶' }}。</p>
+        <small>检查只创建、读取并删除自身临时探针对象，不修改已上传文件。对象存储不提供通用剩余空间。</small>
+      </template>
       <template v-else>
         <p role="status">本地存储检查：目录{{ checkReport.root_exists ? '已就绪' : '不可用' }}，结构{{ checkReport.layout_valid ? '正常' : '异常' }}，{{ checkReport.readable ? '可读取' : '不可读取' }}，{{ checkReport.writable ? '可写入' : '不可写入' }}，{{ checkReport.cleanup ? '探针已清理' : '探针清理失败，请人工核对存储目录' }}。可用空间 {{ checkReport.free === null ? '未知' : bytes(checkReport.free) }}。</p>
         <small>检查只创建并删除自身临时探针，不修改已上传文件。可写入不等于剩余空间充足。</small>

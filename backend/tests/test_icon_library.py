@@ -319,7 +319,7 @@ def test_team_icon_library_backup_restore_remap_and_validation(client, tmp_path,
     )
     package = backup_root / f"{identifier}.zip"
     manifest = backup_service.verify_package(package)
-    assert manifest["revision"] == "0016"
+    assert manifest["revision"] == "0018"
     assert manifest["counts"]["stored_files"] == 1
     data = _read(package)
     assert file_id in data["icons"]

@@ -363,7 +363,7 @@ def test_scheduled_cleanup_publishes_progress_only_after_deletion(client, tmp_pa
 
 
 def test_scheduled_cleanup_cancel_and_openapi_contract(client, tmp_path) -> None:
-    """排队中取消清理任务标记 skipped；OpenAPI 契约接受 cleanup 且路径数维持 65。"""
+    """排队中取消清理任务标记 skipped；OpenAPI 契约接受 cleanup 且路径数为 73。"""
     from app.main import app
     from app.services import task_worker
 
@@ -399,9 +399,9 @@ def test_scheduled_cleanup_cancel_and_openapi_contract(client, tmp_path) -> None
     ended = _detail(client, second_id)
     assert ended["status"] == "succeeded" and ended["items"][0]["status"] == "succeeded"
 
-    # OpenAPI：路径总数保持 65；任务筛选与计划类型包含 cleanup。
+    # OpenAPI：注册路径为 73；任务筛选与计划类型包含 cleanup。
     spec = app.openapi()
-    assert len(spec["paths"]) == 65
+    assert len(spec["paths"]) == 73
     task_kind = next(
         item["schema"] for item in spec["paths"]["/api/v1/tasks"]["get"]["parameters"] if item["name"] == "kind"
     )

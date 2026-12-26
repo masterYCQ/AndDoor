@@ -316,3 +316,66 @@ def test_package_windows_source_contract_and_no_final_on_failure(tmp_path) -> No
     download = next(args for args in seen_args if "download" in args)
     assert "--no-index" in download and "--no-cache-dir" in download
     assert download[download.index("--find-links") + 1] == str(empty_wheels.resolve())
+
+
+def test_serve_prepares_default_local_storage_root_without_touching_check(tmp_path) -> None:
+    """默认本地目录在初始化和启动前准备，显式配置或只读预检不创建目录。"""
+    folder = tmp_path / "default root"
+    folder.mkdir()
+    db_path = folder / "catalog.db"
+    env = {
+        key: value
+        for key, value in _env(db_path).items()
+        if key not in {"ANYDOOR_STORAGE_ROOT", "ANYDOOR_BACKUP_ROOT"}
+    }
+    init = _run([sys.executable, "-m", "app.serve", "--init"], env=env)
+    assert init.returncode == 0, init.stderr + init.stdout
+    assert (folder / "files").is_dir()
+    check = _run([sys.executable, "-m", "app.serve", "--check"], env=env)
+    assert check.returncode == 0, check.stderr + check.stdout
+    assert (folder / "files").is_dir()
+    # 删除默认目录后只读预检不会隐式重建。
+    (folder / "files").rmdir()
+    check = _run([sys.executable, "-m", "app.serve", "--check"], env=env)
+    assert check.returncode == 0, check.stderr + check.stdout
+    assert not (folder / "files").exists()
+    # 正常启动路径与初始化共用同一准备逻辑。
+    probe = (
+        "from pathlib import Path\n"
+        "from app import serve\n"
+        f"serve.prepare_local_root(Path(r'{db_path}'))\n"
+    )
+    ready = _run([sys.executable, "-c", probe], env=env, timeout=30)
+    assert ready.returncode == 0, ready.stderr + ready.stdout
+    assert (folder / "files").is_dir()
+    # 显式配置本地存储目录时不在预检或启动时擅自创建缺失目录。
+    explicit = folder / "explicit-missing"
+    custom = {**env, "ANYDOOR_STORAGE_ROOT": str(explicit)}
+    probe_explicit = (
+        "from pathlib import Path\n"
+        "from app import serve\n"
+        f"serve.prepare_local_root(Path(r'{db_path}'))\n"
+    )
+    skipped = _run([sys.executable, "-c", probe_explicit], env=custom, timeout=30)
+    assert skipped.returncode == 0, skipped.stderr + skipped.stdout
+    assert not explicit.exists()
+
+
+def test_linux_image_prepares_directories_required_by_compose_environment() -> None:
+    """Linux 镜像必须创建 compose 显式配置的本地存储、日志与备份目录，避免首次启动校验失败。"""
+    compose = (ROOT / "deploy/linux/compose.yaml").read_text(encoding="utf-8")
+    dockerfile = (ROOT / "deploy/linux/Dockerfile").read_text(encoding="utf-8")
+    import re
+
+    required = set()
+    for key in ("ANYDOOR_STORAGE_ROOT", "ANYDOOR_LOG_ROOT", "ANYDOOR_BACKUP_ROOT"):
+        match = re.search(rf"^\s*{key}:\s*(\S+)\s*$", compose, re.MULTILINE)
+        assert match, key
+        required.add(match.group(1).strip("'\""))
+    install_lines = [line for line in dockerfile.splitlines() if "install -d" in line]
+    assert install_lines, "Dockerfile 缺少目录创建指令"
+    # 解析 install -d 后面的路径列表（忽略 -o/-g/-m 参数与值）。
+    tokens = install_lines[0].split()
+    paths = [token for index, token in enumerate(tokens) if token.startswith("/") and index > 0]
+    for path in required:
+        assert path in paths, f"Dockerfile 未创建 compose 要求目录 {path}: {paths}"

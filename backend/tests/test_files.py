@@ -450,7 +450,7 @@ def test_backup_task_creates_verified_package_and_downloads(
 
 
 def test_s3_adapter_offline_failures_redaction_and_conditional_put(monkeypatch) -> None:
-    """S3 缺 SDK/缺参数明确失败，不本地回退；替身验证条件写入、读取校验与关闭。"""
+    """S3 缺 SDK/缺参数明确失败，不本地回退；替身验证校验配置、条件写入、读取与关闭。"""
     from app.services.s3_storage import S3Settings, S3Storage, SecretStr
 
     # 缺参数时由 Pydantic 拒绝，不能静默回退本地。
@@ -541,6 +541,8 @@ def test_s3_adapter_offline_failures_redaction_and_conditional_put(monkeypatch) 
             assert kwargs["endpoint_url"] == "https://s3.example.com/"
             assert kwargs["config"].connect_timeout == 3
             assert kwargs["config"].retries == {"total_max_attempts": 1}
+            assert kwargs["config"].request_checksum_calculation == "when_required"
+            assert kwargs["config"].response_checksum_validation == "when_required"
             assert kwargs["aws_secret_access_key"] == "secret"
             return fake
 
@@ -746,6 +748,175 @@ def test_storage_check_local_healthy_missing_layout_cleanup_race_and_redaction(
     client.app.state.storage = RemoteStorage()
     remote = client.get("files/storage-check").json()["data"]
     assert remote == {
+        "storage_type": "remote",
+        "root_exists": False,
+        "layout_valid": False,
+        "readable": False,
+        "writable": False,
+        "cleanup": True,
+        "free": None,
+    }
+
+
+def test_storage_check_s3_endpoint_probes_read_write_cleanup_and_redacts(client) -> None:
+    """S3 主存储经真实接口核对桶访问、写读探测、清理与失败状态，响应不泄露连接信息。"""
+    from botocore.exceptions import ClientError
+
+    from app.services.files import storage_self_check
+    from app.services.s3_storage import S3Storage
+    from app.services.storage_runtime import RuntimeStorage
+
+    class Body:
+        def __init__(self, content: bytes) -> None:
+            self.content = content
+            self.closed = False
+
+        def read(self, size: int) -> bytes:
+            return self.content[:size]
+
+        def close(self) -> None:
+            self.closed = True
+
+    class Client:
+        def __init__(self) -> None:
+            self.objects: dict[str, bytes] = {}
+            self.calls: list[tuple[str, str | None]] = []
+            self.fail_head = False
+            self.fail_put = False
+            self.fail_get = False
+            self.fail_delete = False
+            self.tamper_read = False
+
+        @staticmethod
+        def _error(operation: str, message: str = "secret endpoint credential") -> ClientError:
+            return ClientError(
+                {"Error": {"Code": "InternalError", "Message": message}},
+                operation,
+            )
+
+        def head_bucket(self, Bucket: str) -> dict:
+            self.calls.append(("head_bucket", Bucket))
+            if self.fail_head:
+                raise self._error("HeadBucket")
+            return {}
+
+        def put_object(self, Bucket: str, Key: str, Body: bytes) -> dict:
+            self.calls.append(("put_object", Key))
+            if self.fail_put:
+                raise self._error("PutObject")
+            self.objects[Key] = bytes(Body)
+            return {}
+
+        def get_object(self, Bucket: str, Key: str) -> dict:
+            self.calls.append(("get_object", Key))
+            if self.fail_get:
+                raise self._error("GetObject")
+            body = Body(self.objects[Key])
+            if self.tamper_read:
+                body.content += b"x"
+            return {"Body": body}
+
+        def delete_object(self, Bucket: str, Key: str) -> dict:
+            self.calls.append(("delete_object", Key))
+            if self.fail_delete:
+                raise self._error("DeleteObject")
+            self.objects.pop(Key, None)
+            return {}
+
+    backend = Client()
+    storage = S3Storage.__new__(S3Storage)
+    storage.bucket = "bucket-name"
+    storage._errors = (ClientError,)
+    storage.client = backend
+    client.app.state.storage = RuntimeStorage(storage)
+
+    response = client.get("files/storage-check")
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["data"] == {
+        "storage_type": "s3",
+        "root_exists": True,
+        "layout_valid": True,
+        "readable": True,
+        "writable": True,
+        "cleanup": True,
+        "free": None,
+    }
+    assert backend.objects == {}
+    assert [name for name, _key in backend.calls] == [
+        "head_bucket",
+        "put_object",
+        "get_object",
+        "delete_object",
+    ]
+    probe_key = backend.calls[1][1]
+    assert probe_key and probe_key.startswith(".anydoor-storage-check-")
+    for secret in ("https://", "bucket-name", "access-key", "secret-key", "secret endpoint"):
+        assert secret not in response.text
+    assert probe_key not in response.text
+
+    # 桶不可达：不继续写入探针，返回明确不可用状态且不泄露异常原文。
+    backend.fail_head = True
+    backend.calls.clear()
+    unavailable = client.get("files/storage-check")
+    assert unavailable.status_code == 200
+    assert unavailable.json()["data"] == {
+        "storage_type": "s3",
+        "root_exists": False,
+        "layout_valid": False,
+        "readable": False,
+        "writable": False,
+        "cleanup": True,
+        "free": None,
+    }
+    assert [name for name, _key in backend.calls] == ["head_bucket"]
+    assert "secret endpoint" not in unavailable.text
+
+    # 写入失败：报告不可写/不可读，不遗留探针对象。
+    backend.fail_head = False
+    backend.fail_put = True
+    backend.calls.clear()
+    unwritable = client.get("files/storage-check").json()["data"]
+    assert unwritable["root_exists"] is True and unwritable["layout_valid"] is True
+    assert unwritable["writable"] is False and unwritable["readable"] is False
+    assert backend.objects == {}
+    assert [name for name, _key in backend.calls] == ["head_bucket", "put_object"]
+
+    # 读回内容不一致且清理失败：同时报告读取与清理失败，供界面提示人工核对。
+    backend.fail_put = False
+    backend.tamper_read = True
+    backend.fail_delete = True
+    backend.calls.clear()
+    degraded = client.get("files/storage-check")
+    payload = degraded.json()["data"]
+    assert payload["writable"] is True
+    assert payload["readable"] is False and payload["cleanup"] is False
+    assert len(backend.objects) == 1
+    assert "secret endpoint" not in degraded.text
+
+    # 恢复后可重新通过；未知远程实现的自检异常回落 remote，不泄露系统错误。
+    backend.tamper_read = False
+    backend.fail_delete = False
+    backend.objects.clear()
+    restored = client.get("files/storage-check").json()["data"]
+    assert restored["storage_type"] == "s3" and restored["writable"] and restored["readable"]
+    assert restored["cleanup"] is True and backend.objects == {}
+
+    class BrokenRemote:
+        def put(self, digest: str, content: bytes) -> bool:
+            return True
+
+        def read(self, digest: str, size: int) -> bytes:
+            return b""
+
+        def discard_new(self, digest: str) -> None:
+            return None
+
+        def self_check(self) -> dict:
+            raise OSError("secret remote path")
+
+    fallback = storage_self_check(BrokenRemote())
+    assert fallback == {
         "storage_type": "remote",
         "root_exists": False,
         "layout_valid": False,

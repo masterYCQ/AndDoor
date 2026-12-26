@@ -183,6 +183,8 @@ def test_backup_0011_and_reading_old_packages_fill_cover_null(client, tmp_path, 
             row.pop("cover", None)
             row.pop("cover_image", None)
             row.pop("cover_source", None)
+            row.pop("pinyin", None)
+            row.pop("initials", None)
             rows.append(json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode())
         entries["websites.jsonl"] = b"\n".join(rows) + b"\n"
         manifest = json.loads(entries["manifest.json"])
@@ -213,6 +215,8 @@ def test_backup_0011_and_reading_old_packages_fill_cover_null(client, tmp_path, 
                 row = json.loads(line)
                 row.pop("cover_image", None)
                 row.pop("cover_source", None)
+                row.pop("pinyin", None)
+                row.pop("initials", None)
                 rows.append(json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode())
             entries2["websites.jsonl"] = b"\n".join(rows) + b"\n"
             manifest = json.loads(entries2["manifest.json"])

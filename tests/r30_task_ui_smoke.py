@@ -743,6 +743,53 @@ def check(browser: Browser, origin: str, db_path: Path, tmp_path: Path) -> None:
     expect(report).to_contain_text("可用空间")
     report_blob = report.inner_text()
     assert str(tmp_path) not in report_blob
+    # S3 主存储检查结果：健康与降级状态均由专用文案展示，不复用本地路径说明。
+    s3_data = {
+        "storage_type": "s3",
+        "root_exists": True,
+        "layout_valid": True,
+        "readable": True,
+        "writable": True,
+        "cleanup": True,
+        "free": None,
+    }
+    page.route(
+        "**/api/v1/files/storage-check",
+        lambda route: route.fulfill(
+            status=200,
+            json={"code": "SUCCESS", "message": "存储检查完成", "request_id": "s3-check", "data": s3_data},
+            headers={"Cache-Control": "no-store"},
+        ),
+    )
+    files_dialog.get_by_role("button", name="检查存储配置与读写", exact=True).click()
+    expect(report).to_contain_text(
+        "S3 兼容对象存储检查：存储桶可访问，可读取，可写入，探针已清理。"
+    )
+    expect(report).to_contain_text("对象存储不提供通用剩余空间")
+    expect(report).not_to_contain_text("本地存储检查")
+    page.unroute("**/api/v1/files/storage-check")
+    s3_degraded = {
+        **s3_data,
+        "root_exists": False,
+        "layout_valid": False,
+        "readable": False,
+        "writable": False,
+        "cleanup": False,
+    }
+    page.route(
+        "**/api/v1/files/storage-check",
+        lambda route: route.fulfill(
+            status=200,
+            json={"code": "SUCCESS", "message": "存储检查完成", "request_id": "s3-broken", "data": s3_degraded},
+            headers={"Cache-Control": "no-store"},
+        ),
+    )
+    files_dialog.get_by_role("button", name="检查存储配置与读写", exact=True).click()
+    expect(report).to_contain_text(
+        "S3 兼容对象存储检查：存储桶不可访问，不可读取，不可写入，探针清理失败，请人工核对存储桶。"
+    )
+    expect(report).not_to_contain_text("本地存储检查")
+    page.unroute("**/api/v1/files/storage-check")
     # 存储检查失败可重试。
     page.route("**/api/v1/files/storage-check", lambda route: route.fulfill(status=503, json={"code": "UNAVAILABLE", "message": "存储检查暂不可用"}))
     files_dialog.get_by_role("button", name="检查存储配置与读写", exact=True).click()

@@ -20,25 +20,53 @@ from app.repositories.recycle import lock_catalog
 from app.repositories.restore import insert_missing, known_urls
 from app.schemas.restore import RestoreCommand
 from app.services.backup import CHUNK, verify_package
+from app.services.backup_store import (
+    BackupStore,
+    LocalBackupStore,
+    backup_location,
+    cleanup_materialized,
+    materialize,
+)
 from app.services.events import catalog_events
 from app.services.files import FILE_PREFIX, Storage
 from app.services.full_restore import prepare_full
+from app.services.phonetics import search_keys
 from app.services.restore_preview import _read, preview_token, records
 
 logger = logging.getLogger(__name__)
 MAX_RESTORE_BYTES = 128 * 1024**2
 
 
-async def artifact(root: Path, task_id: str) -> Path:
-    """仅接受已成功的服务端备份任务。"""
+def refresh_phonetics(rows: list[dict[str, Any]]) -> None:
+    """按名称重算拼音检索键，确保恢复后的目录与新增、改名结果一致。"""
+    for row in rows:
+        row["pinyin"], row["initials"] = search_keys(str(row["name"] or ""))
+
+
+async def _artifact_name(task_id: str) -> str:
+    """仅接受已成功的服务端备份任务，返回其登记文件名。"""
     async with sessions() as db:
         job = await tasks.task(db, task_id)
         if not job or job["kind"] != "backup" or job["status"] != "succeeded":
             raise ValueError("保护性备份或目标备份不可用")
         rows = await tasks.details(db, task_id)
-    path = root / f"{UUID(rows[0]['site_id'])}.zip"
-    if path.is_symlink() or not path.is_file():
-        raise ValueError("备份文件不可用")
+    return f"{UUID(rows[0]['site_id'])}.zip"
+
+
+async def materialize_artifact(
+    store: BackupStore, task_id: str
+) -> tuple[Path, Path | None]:
+    """按备份任务定位本地可读 ZIP；S3 位置下载临时副本并返回清理句柄。"""
+    name = await _artifact_name(task_id)
+    try:
+        return await asyncio.to_thread(materialize, store, name)
+    except FileNotFoundError:
+        raise ValueError("备份文件不可用") from None
+
+
+async def artifact(root: Path | object, task_id: str) -> Path:
+    """仅接受已成功的服务端备份任务；本地位置直接返回路径。"""
+    path, _temp = await materialize_artifact(backup_location(root), task_id)
     return path
 
 
@@ -82,16 +110,22 @@ def prepare(
     return entries, groups, data["icons"]
 
 
-async def restore_item(root: Path, storage: Storage, item: dict[str, Any]) -> str:
+async def restore_item(root: Path | object, storage: Storage, item: dict[str, Any]) -> str:
     """保护包失败、过期预览或冲突均不得修改共享数据。"""
+    store = backup_location(root)
+    temps: list[Path] = []
     try:
         command = RestoreCommand.model_validate_json(item["payload"])
         state = command.state.model_dump()
-        protection = await artifact(root, item["site_id"])
+        protection, temp = await materialize_artifact(store, item["site_id"])
+        if temp is not None:
+            temps.append(temp)
         manifest = await asyncio.to_thread(verify_package, protection)
         if manifest.get("state") != state:
             return "保护性备份与预览版本不一致，请重新预览"
-        path = await artifact(root, str(command.source))
+        path, temp = await materialize_artifact(store, str(command.source))
+        if temp is not None:
+            temps.append(temp)
         source_manifest = await asyncio.to_thread(verify_package, path)
         digest = sha256(json.dumps(source_manifest, sort_keys=True).encode()).hexdigest()
         if preview_token(digest, command.source, command.mode, state) != command.token:
@@ -103,8 +137,10 @@ async def restore_item(root: Path, storage: Storage, item: dict[str, Any]) -> st
         tables = None
         if command.mode == "full":
             tables = await asyncio.to_thread(prepare_full, path, digest, storage)
+            refresh_phonetics(tables["websites"])
         else:
             entries, groups, icons = await asyncio.to_thread(prepare, path, digest, known, storage)
+            refresh_phonetics(entries)
             if not entries:
                 return "没有可补充的网站"
         async with sessions.begin() as db:
@@ -132,5 +168,9 @@ async def restore_item(root: Path, storage: Storage, item: dict[str, Any]) -> st
         # 后台任务边界只记录类型，不暴露备份正文、文件路径或 SQL 参数。
         logger.error("task_id=%s restore_error=%s", item["task_id"], type(exc).__name__)
         return "恢复失败，请核对保护性备份、文件完整性及目录版本"
+    finally:
+        if not isinstance(store, LocalBackupStore):
+            for temp in temps:
+                cleanup_materialized(temp)
     catalog_events.publish()
     return ""

@@ -20,6 +20,7 @@ from app.repositories.task_policy import read_policies
 from app.schemas.catalog import Website
 from app.schemas.tasks import MAX_TASK_CONCURRENCY, POLICY_KINDS, TaskKindPolicy
 from app.services.backup import create_package, verify_package
+from app.services.backup_store import backup_location
 from app.services.catalog import write
 from app.services.errors import Conflict
 from app.services.events import catalog_events
@@ -204,12 +205,35 @@ def verify_existing_backup(target: Path) -> bool:
     return True
 
 
-async def run_backup(storage: Storage, root: Path, identifier: UUID) -> str:
-    """重启时先核对已经发布的同编号产物，不覆盖损坏包。"""
-    target = root / f"{identifier}.zip"
+async def _existing_remote_backup(store: object, name: str) -> Path | None:
+    """远端备份位置已有对象时下载到临时副本校验，损坏时拒绝覆盖。"""
+    from app.services.backup_store import cleanup_materialized, materialize
+
     try:
-        if not await asyncio.to_thread(verify_existing_backup, target):
-            await create_package(root, identifier, storage)
+        path, temp = await asyncio.to_thread(materialize, store, name)
+    except FileNotFoundError:
+        return None
+    try:
+        verify_package(path)
+    finally:
+        cleanup_materialized(temp)
+    return path
+
+
+async def run_backup(storage: Storage, root: Any, identifier: UUID) -> str:
+    """重启时先核对已经发布的同编号产物，不覆盖损坏包。"""
+    from app.services.backup_store import LocalBackupStore
+
+    store = backup_location(root)
+    name = f"{identifier}.zip"
+    try:
+        if isinstance(store, LocalBackupStore):
+            if await asyncio.to_thread(verify_existing_backup, store.path(name)):
+                return ""
+        elif await asyncio.to_thread(store.exists, name):
+            await _existing_remote_backup(store, name)
+            return ""
+        await create_package(root, identifier, storage)
     except (
         OSError,
         ValueError,
@@ -227,7 +251,7 @@ async def run_backup(storage: Storage, root: Path, identifier: UUID) -> str:
 
 
 async def dispatch_item(
-    item: dict[str, Any], storage: Storage | None, backup_root: Path | None
+    item: dict[str, Any], storage: Storage | None, backup_root: Path | object | None
 ) -> str:
     """按任务类型执行单个检查点，恢复和备份不进入自动重试路径。"""
     if item["kind"] == "restore":
@@ -254,7 +278,10 @@ async def dispatch_item(
     if item["kind"] == "migrate":
         if storage is None or backup_root is None:
             raise RuntimeError("迁移存储未初始化")
-        return await run_migration_item(item, storage, backup_root)
+        local_root = getattr(backup_root, "local_root", None)
+        if local_root is None and isinstance(backup_root, Path):
+            local_root = backup_root
+        return await run_migration_item(item, storage, local_root if isinstance(local_root, Path) else None)
     return await process_website(item)
 
 
@@ -295,7 +322,7 @@ async def reschedule_failed(item: dict[str, Any], policy: TaskKindPolicy, error:
 
 async def process_one(
     storage: Storage | None = None,
-    backup_root: Path | None = None,
+    backup_root: Path | object | None = None,
     *,
     stopping: asyncio.Event | None = None,
     scheduler: TaskScheduler | None = None,
@@ -419,7 +446,7 @@ async def _worker_loop(
     scheduler: TaskScheduler,
     wake: asyncio.Event,
     storage: Storage | None,
-    backup_root: Path | None,
+    backup_root: Path | object | None,
     stopping: asyncio.Event,
 ) -> None:
     """每个执行槽一次只处理一条，空闲时等待广播，不轮询数据库。"""
@@ -447,7 +474,7 @@ async def _worker_loop(
 async def monitor_tasks(
     wake: asyncio.Event,
     storage: Storage | None = None,
-    backup_root: Path | None = None,
+    backup_root: Path | object | None = None,
     *,
     stopping: asyncio.Event | None = None,
 ) -> None:

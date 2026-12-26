@@ -16,6 +16,7 @@ from app.repositories.backup import BACKUP_REVISIONS, TABLES, batches, snapshot
 from app.repositories.catalog import catalog_state
 from app.repositories.files import files
 from app.repositories.icon_library import LIBRARY_KEY, library_file_ids, parse_library
+from app.services.backup_store import BackupStore, LocalBackupStore, backup_location
 from app.services.files import FILE_PREFIX, Storage
 from app.services.storage_runtime import storage_kind
 
@@ -220,20 +221,57 @@ def _finish(folder: Path, storage: Storage, manifest: dict[str, Any], target: Pa
     os.link(archive, target)
 
 
-async def create_package(root: Path, identifier: UUID, storage: Storage) -> Path:
-    """校验完成后原子发布，不覆盖同编号的已有备份。"""
-    target = root / f"{identifier}.zip"
-    await asyncio.to_thread(root.mkdir, parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=root) as name:
-        folder = Path(name)
+def _finish_archive(folder: Path, storage: Storage, manifest: dict[str, Any]) -> Path:
+    """打包、校验并落盘，返回可读取的 ZIP 路径（S3 备份位置由此上传）。"""
+    _pack(folder, storage, manifest)
+    archive = folder / "backup.zip"
+    verify_package(archive)
+    with archive.open("rb+") as stream:
+        os.fsync(stream.fileno())
+    return archive
+
+
+async def _archive_worker(folder: Path, storage: Storage, manifest: dict[str, Any]) -> Path:
+    """在线程池打包并返回 ZIP 路径，保留为独立协程以满足任务类型标注。"""
+    return await asyncio.to_thread(_finish_archive, folder, storage, manifest)
+
+
+async def create_package(
+    root: Path | BackupStore, identifier: UUID, storage: Storage
+) -> Path | None:
+    """校验完成后原子发布，不覆盖同编号的已有备份；S3 位置直接上传独立对象。"""
+    store = backup_location(root)
+    name = f"{identifier}.zip"
+    if isinstance(store, LocalBackupStore):
+        target = store.path(name)
+        await asyncio.to_thread(store.root.mkdir, parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=store.root) as folder_name:
+            folder = Path(folder_name)
+            manifest = await _snapshot(folder)
+            kind = storage_kind(storage)
+            if kind in ("local", "s3"):
+                manifest["storage_type"] = kind
+            worker = asyncio.create_task(
+                asyncio.to_thread(_finish, folder, storage, manifest, target)
+            )
+            try:
+                await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                await worker
+                raise
+        return target
+    with TemporaryDirectory() as folder_name:
+        folder = Path(folder_name)
         manifest = await _snapshot(folder)
         kind = storage_kind(storage)
         if kind in ("local", "s3"):
             manifest["storage_type"] = kind
-        worker = asyncio.create_task(asyncio.to_thread(_finish, folder, storage, manifest, target))
+        archive_task = asyncio.create_task(_archive_worker(folder, storage, manifest))
         try:
-            await asyncio.shield(worker)
+            archive = await asyncio.shield(archive_task)
         except asyncio.CancelledError:
-            await worker
+            await archive_task
             raise
-    return target
+        content = await asyncio.to_thread(archive.read_bytes)
+        await asyncio.to_thread(store.write_bytes, name, content)
+    return None

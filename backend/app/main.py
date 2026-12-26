@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.backup_upload import router as upload_router
@@ -81,7 +82,6 @@ from app.services.events import catalog_events
 from app.services.file_cleanup import monitor_file_cleanup
 from app.services.files import LocalStorage, StorageSettings, available_bytes
 from app.services.management import RankingPeriod, popular_sites
-from app.services.phonetics import search_keys
 from app.services.recycle import check_expiry, monitor
 from app.services.restore_preview import preview as preview_restore
 from app.services.runtime_logs import RuntimeLogFilter
@@ -116,6 +116,8 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     else:
         root = Path(engine.url.database or "").resolve().parent / "files"
     application.state.backup_root = storage_config.anydoor_backup_root or root.parent / "backups"
+    application.state.backup_s3_store = None
+    application.state.backup_location = None
     log_env = RuntimeLogEnv()
     log_root = runtime_log_service.log_root(application.state.backup_root, log_env)
     application.state.log_root = log_root
@@ -146,6 +148,14 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             initial = LocalStorage(root)
         runtime_storage = RuntimeStorage(initial)
         application.state.storage = runtime_storage
+        from app.services.backup_store import attach_local_root, build_backup_location
+
+        backup_s3 = await asyncio.to_thread(build_backup_location, application.state.backup_root)
+        if getattr(backup_s3, "kind", "local") == "s3":
+            application.state.backup_s3_store = backup_s3
+            # 业务存储迁移仍以数据库同目录的本地备份目录推算默认本地文件根目录。
+            attach_local_root(backup_s3, application.state.backup_root)
+        application.state.backup_location = backup_s3
         await check_expiry()
         async with asyncio.TaskGroup() as tasks:
             application.state.task_wake = asyncio.Event()
@@ -154,7 +164,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                 monitor_tasks(
                     application.state.task_wake,
                     application.state.storage,
-                    application.state.backup_root,
+                    application.state.backup_location,
                     stopping=stopping,
                 )
             )
@@ -162,7 +172,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             plan_scheduler = tasks.create_task(monitor_task_plans(application.state.task_wake))
             log_cleaner = tasks.create_task(runtime_log_service.monitor_runtime_logs(log_root))
             backup_expiry = tasks.create_task(
-                monitor_backup_expiry(application.state.backup_root)
+                monitor_backup_expiry(application.state.backup_location)
             )
             file_checker = tasks.create_task(
                 monitor_file_cleanup(application.state.storage, application.state.backup_root)
@@ -186,6 +196,9 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     finally:
         try:
             closing: list[Any] = []
+            remote_backup = getattr(application.state, "backup_location", None)
+            if remote_backup is not None and getattr(remote_backup, "kind", "local") == "s3":
+                closing.append(remote_backup)
             if runtime_storage is not None:
                 closing.extend(runtime_storage.retired)
                 closing.append(runtime_storage.current)
@@ -218,6 +231,13 @@ deployment = Deployment()
 app.add_middleware(RequestLimits, settings=deployment)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=deployment.allowed_hosts.split(","))
 Key = Annotated[UUID, Header(alias="Idempotency-Key")]
+
+
+def backup_state(state: Any) -> Any:
+    """当前生效的备份位置：显式 S3 备份位置优先，否则使用本地备份目录。"""
+    from app.services.backup_store import state_store
+
+    return state_store(state)
 
 
 def response(
@@ -448,7 +468,7 @@ async def backups(
     """按来源和锁定状态分页，备份中心汇总仍统计全局。"""
     return response(
         request,
-        await inventory(request.app.state.backup_root, before, origin=origin, locked=locked),
+        await inventory(backup_state(request.app.state), before, origin=origin, locked=locked),
     )
 
 
@@ -458,7 +478,7 @@ async def backup_usage(request: Request) -> JSONResponse:
     if request.app.state.preview_slots.locked():
         return response(request, None, 429, "BACKUP_BUSY", "正在处理其他备份，请稍后重试")
     async with request.app.state.preview_slots:
-        report = await storage_usage(request.app.state.backup_root)
+        report = await storage_usage(backup_state(request.app.state))
     return response(request, report)
 
 
@@ -483,7 +503,7 @@ async def remove_backup(
         return response(request, None, 422, "CONFIRM_REQUIRED", "请二次确认后再删除备份")
     return response(
         request,
-        {"id": await delete_backup(task_id, version, key, request.app.state.backup_root)},
+        {"id": await delete_backup(task_id, version, key, backup_state(request.app.state))},
     )
 
 
@@ -493,7 +513,7 @@ async def expire_backups_now(request: Request) -> JSONResponse:
     if request.app.state.preview_slots.locked():
         return response(request, None, 429, "BACKUP_BUSY", "正在处理其他备份，请稍后重试")
     async with request.app.state.preview_slots:
-        deleted = await expire_due_backups(request.app.state.backup_root)
+        deleted = await expire_due_backups(backup_state(request.app.state))
     return response(request, {"deleted": deleted})
 
 
@@ -503,7 +523,7 @@ async def verify_backup(request: Request, task_id: UUID) -> JSONResponse:
     if request.app.state.preview_slots.locked():
         return response(request, None, 429, "BACKUP_BUSY", "正在校验其他备份，请稍后重试")
     async with request.app.state.preview_slots:
-        result = await inspect_backup(request.app.state.backup_root, task_id)
+        result = await inspect_backup(backup_state(request.app.state), task_id)
     return response(request, result)
 
 
@@ -518,7 +538,7 @@ async def restore_preview(
     """只读备份校验及网站、分类和图标差异清单，不启动写入任务。"""
     async with request.app.state.preview_slots:
         report = await preview_restore(
-            request.app.state.backup_root, task_id, mode == "full", page, kind
+            backup_state(request.app.state), task_id, mode == "full", page, kind
         )
         report["available_bytes"] = await asyncio.to_thread(
             available_bytes, request.app.state.storage
@@ -535,14 +555,26 @@ async def download_backup(request: Request, task_id: UUID) -> FileResponse | JSO
             return response(request, None, 404, "BACKUP_MISSING", "备份不可用")
         rows = await details(db, str(task_id))
     identifier = UUID(rows[0]["site_id"])
-    path = Path(request.app.state.backup_root) / f"{identifier}.zip"
-    if path.is_symlink() or not path.is_file():
+    from app.services.backup_store import (
+        LocalBackupStore,
+        backup_location,
+        cleanup_materialized,
+        materialize,
+    )
+
+    store = backup_location(backup_state(request.app.state))
+    temp: Path | None = None
+    try:
+        path, temp = await asyncio.to_thread(materialize, store, f"{identifier}.zip")
+    except (FileNotFoundError, OSError, ValueError):
         return response(request, None, 404, "BACKUP_MISSING", "备份文件不可用")
+    background = BackgroundTask(cleanup_materialized, temp) if not isinstance(store, LocalBackupStore) else None
     return FileResponse(
         path,
         media_type="application/zip",
         filename=f"backup-{identifier}.zip",
         headers={"Cache-Control": "private, no-store"},
+        background=background,
     )
 
 
@@ -926,8 +958,6 @@ async def directory(
 ) -> JSONResponse:
     async with sessions() as db:
         result = await directory_page(db, request.app.state.cache, page, page_size, deleted_only)
-    for item in result["items"]:
-        item["pinyin"], item["initials"] = search_keys(item["name"])
     return response(request, result)
 
 

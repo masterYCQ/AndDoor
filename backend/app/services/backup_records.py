@@ -3,7 +3,6 @@
 import asyncio
 import json
 import logging
-import os
 import shutil
 import stat
 from datetime import UTC, datetime, timedelta
@@ -27,6 +26,7 @@ from app.repositories.operation_audit import record_operation
 from app.repositories.recycle import lock_catalog
 from app.repositories.tasks import command_result, pending_kinds, remember, task
 from app.schemas.backup_plan import BackupRecord
+from app.services.backup_store import LocalBackupStore, backup_location
 from app.services.errors import Conflict
 from app.services.events import catalog_events
 
@@ -34,17 +34,14 @@ logger = logging.getLogger(__name__)
 PAGE_SIZE = 20
 
 
-def _describe(root: Path, rows: list[dict[str, Any]], days: int | None) -> None:
+def _describe(root: object, rows: list[dict[str, Any]], days: int | None) -> None:
     cutoff = datetime.now(UTC) - timedelta(days=days) if days is not None else None
+    store = backup_location(root)
     for row in rows:
         identifier = UUID(row.pop("file_id"))
-        path = root / f"{identifier}.zip"
-        size = None
         try:
-            info = path.lstat()
-            if stat.S_ISREG(info.st_mode) and info.st_size > 0:
-                size = info.st_size
-        except FileNotFoundError:
+            size = store.size(f"{identifier}.zip")
+        except OSError:
             size = None
         row.update(
             version=row["version"] or 0,
@@ -61,7 +58,7 @@ def _describe(root: Path, rows: list[dict[str, Any]], days: int | None) -> None:
         )
 
 
-async def storage_usage(root: Path) -> dict[str, int | None]:
+async def storage_usage(root: Path | object) -> dict[str, int | None]:
     """分批盘点成功备份，访问磁盘前释放会话，缺失文件单独计数。"""
     cursor = None
     size = available = missing = 0
@@ -81,15 +78,18 @@ async def storage_usage(root: Path) -> dict[str, int | None]:
         if len(rows) < batch_size:
             break
         cursor = rows[-1]["id"]
-    try:
-        free = (await asyncio.to_thread(shutil.disk_usage, root)).free
-    except OSError:
-        free = None
+    store = backup_location(root)
+    free = await asyncio.to_thread(store.free) if not isinstance(store, LocalBackupStore) else None
+    if isinstance(store, LocalBackupStore):
+        try:
+            free = (await asyncio.to_thread(shutil.disk_usage, store.root)).free
+        except OSError:
+            free = None
     return {"bytes": size, "available": available, "unavailable": missing, "free": free}
 
 
 async def inventory(
-    root: Path, before: UUID | None, *, origin: str | None = None, locked: bool | None = None
+    root: Path | object, before: UUID | None, *, origin: str | None = None, locked: bool | None = None
 ) -> dict[str, Any]:
     """只检查本页登记文件，不读取包内数据或跟随文件链接。"""
     async with sessions() as db:
@@ -134,13 +134,16 @@ async def manage(identifier: UUID, change: BackupRecord, key: UUID) -> str:
     return target
 
 
-async def delete_backup(identifier: UUID, version: int, key: UUID, root: Path) -> str:
+async def delete_backup(identifier: UUID, version: int, key: UUID, root: Path | object) -> str:
     """二次确认后删除单个未锁定备份；先移走文件再提交登记删除，失败时恢复原文件。"""
+    from app.services.backup_store import backup_location
+
+    store = backup_location(root)
     target = str(identifier)
     fingerprint = sha256(
         json.dumps(["backup-delete", target, version], sort_keys=True).encode()
     ).hexdigest()
-    moved: tuple[Path, Path] | None = None
+    moved: tuple[str, str] | None = None
     committed = False
     try:
         async with sessions.begin() as db:
@@ -164,22 +167,34 @@ async def delete_backup(identifier: UUID, version: int, key: UUID, root: Path) -
             file_id = await backup_file_id(db, target)
             if not file_id:
                 raise RuntimeError("备份任务缺少资源标识")
-            source = root / f"{UUID(file_id)}.zip"
-            tombstone = root / f".deleting-{target}-{key}.zip"
-            try:
-                info = await asyncio.to_thread(source.lstat)
-            except FileNotFoundError:
-                info = None
-            if info is not None:
-                if not stat.S_ISREG(info.st_mode):
-                    raise Conflict("BACKUP_INVALID", "备份文件状态异常，请人工核对")
+            source_name = f"{UUID(file_id)}.zip"
+            tombstone_name = f".deleting-{target}-{key}.zip"
+            if isinstance(store, LocalBackupStore):
+                source = store.path(source_name)
                 try:
-                    await asyncio.to_thread(os.replace, source, tombstone)
+                    info = await asyncio.to_thread(source.lstat)
+                except FileNotFoundError:
+                    info = None
+                if info is not None:
+                    if not stat.S_ISREG(info.st_mode):
+                        raise Conflict("BACKUP_INVALID", "备份文件状态异常，请人工核对")
+                    try:
+                        await asyncio.to_thread(store.hide, source_name, tombstone_name)
+                    except OSError as exc:
+                        raise Conflict(
+                            "BACKUP_BUSY", "备份文件正在使用或暂不可删除，请稍后重试"
+                        ) from exc
+                    moved = (tombstone_name, source_name)
+            else:
+                try:
+                    present = await asyncio.to_thread(store.exists, source_name)
+                    if present:
+                        await asyncio.to_thread(store.hide, source_name, tombstone_name)
+                        moved = (tombstone_name, source_name)
                 except OSError as exc:
                     raise Conflict(
                         "BACKUP_BUSY", "备份文件正在使用或暂不可删除，请稍后重试"
                     ) from exc
-                moved = (tombstone, source)
             await delete_backup_rows(db, target)
             await remember(db, str(key), fingerprint, target)
             await record_operation(
@@ -193,13 +208,13 @@ async def delete_backup(identifier: UUID, version: int, key: UUID, root: Path) -
     finally:
         if not committed and moved is not None:
             try:
-                await asyncio.to_thread(os.replace, moved[0], moved[1])
-            except OSError as exc:
+                await asyncio.to_thread(store.unhide, moved[0], moved[1])
+            except (OSError, RuntimeError) as exc:
                 logger.error("backup_restore_error=%s", type(exc).__name__)
     if moved is not None:
         try:
-            await asyncio.to_thread(moved[0].unlink)
-        except OSError as exc:
+            await asyncio.to_thread(store.discard_hidden, moved[0])
+        except (OSError, RuntimeError) as exc:
             logger.error("backup_cleanup_error=%s", type(exc).__name__)
     catalog_events.task_progress()
     return target

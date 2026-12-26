@@ -17,8 +17,12 @@ from app.repositories.settings import settings
 TABLES = (categories, sites, hours, archive, expired, settings)
 BATCH = 128
 # 每次结构迁移后核对共享备份表是否变化，并显式扩展可读取的旧包版本。
-BACKUP_REVISIONS = ("0008", "0009", "0010", "0011", "0012", "0013", "0014", "0015", "0016", "0017")
+BACKUP_REVISIONS = (
+    "0008", "0009", "0010", "0011", "0012", "0013", "0014", "0015", "0016", "0017", "0018",
+)
+# 0012 起备份记录手动封面，0018 起备份记录写入时持久化的拼音检索键；后续新版本自动继承。
 COVER_BACKUP_REVISIONS = BACKUP_REVISIONS[4:]
+PHONETIC_BACKUP_REVISIONS = BACKUP_REVISIONS[10:]
 CURRENT_BACKUP_REVISION = BACKUP_REVISIONS[-1]
 
 

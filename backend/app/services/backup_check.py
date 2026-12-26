@@ -8,8 +8,9 @@ from zipfile import BadZipFile
 from zlib import error as ZlibError
 
 from app.services.backup import verify_package
+from app.services.backup_store import backup_location, cleanup_materialized
 from app.services.errors import Conflict
-from app.services.restore import artifact
+from app.services.restore import materialize_artifact
 
 
 def _inspect(path: Path) -> dict[str, str | int | None]:
@@ -36,10 +37,11 @@ def _inspect(path: Path) -> dict[str, str | int | None]:
     }
 
 
-async def inspect_backup(root: Path, task_id: UUID) -> dict[str, str | int | None]:
+async def inspect_backup(root: Path | object, task_id: UUID) -> dict[str, str | int | None]:
     """请求取消时仍等待读取线程退出，避免提前释放并发名额。"""
+    temp: Path | None = None
     try:
-        path = await artifact(root, str(task_id))
+        path, temp = await materialize_artifact(backup_location(root), str(task_id))
         worker = asyncio.create_task(asyncio.to_thread(_inspect, path))
         try:
             return await asyncio.shield(worker)
@@ -57,3 +59,5 @@ async def inspect_backup(root: Path, task_id: UUID) -> dict[str, str | int | Non
         TypeError,
     ) as exc:
         raise Conflict("BACKUP_INVALID", "无法通过校验，请核对备份文件、格式版本和清单") from exc
+    finally:
+        cleanup_materialized(temp)

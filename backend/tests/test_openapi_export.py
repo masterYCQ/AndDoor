@@ -34,7 +34,14 @@ def _clean_env() -> dict[str, str]:
     env = {
         key: value
         for key, value in os.environ.items()
-        if key not in {"ANYDOOR_DATABASE_URL", "ANYDOOR_STORAGE_ROOT", "ANYDOOR_BACKUP_ROOT", "ANYDOOR_METADATA_HOSTS"}
+        if key
+        not in {
+            "ANYDOOR_DATABASE_URL",
+            "ANYDOOR_STORAGE_ROOT",
+            "ANYDOOR_BACKUP_ROOT",
+            "ANYDOOR_METADATA_HOSTS",
+            "ANYDOOR_LOG_ROOT",
+        }
     }
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
@@ -72,14 +79,14 @@ def test_openapi_script_clean_environment_isolation_and_determinism() -> None:
                 check=False,
             )
             assert result.returncode == 0, result.stderr + result.stdout
-            assert "paths=65" in result.stdout
+            assert "paths=73" in result.stdout
         assert first.is_file() and second.is_file()
         first_bytes = first.read_bytes()
         second_bytes = second.read_bytes()
         assert first_bytes == second_bytes
         assert first_bytes.endswith(b"\n") and not first_bytes.startswith(b"\xef\xbb\xbf")
         schema = json.loads(first_bytes.decode("utf-8"))
-        assert len(schema["paths"]) == 65
+        assert len(schema["paths"]) == 73
         assert not (sentinel / "should-not-exist.db").exists()
         assert not any((sentinel / "files").iterdir()) and not any((sentinel / "backups").iterdir())
         after_catalog = _digest(BACKEND / "catalog.db") if (BACKEND / "catalog.db").exists() else None
@@ -100,7 +107,7 @@ def test_openapi_script_clean_environment_isolation_and_determinism() -> None:
             }
             os.environ.update(sentinel_env)
             in_process = module.build_schema()
-            assert len(in_process["paths"]) == 65
+            assert len(in_process["paths"]) == 73
             assert {name: os.environ.get(name) for name in module.ISOLATED_ENV} == sentinel_env
         finally:
             for name, value in original.items():
@@ -111,13 +118,14 @@ def test_openapi_script_clean_environment_isolation_and_determinism() -> None:
 
 
 def test_openapi_export_matches_live_routes_methods_parameters_and_schemas() -> None:
-    """导出文件与实时 app.openapi() 一致：65 路径、方法集合、关键参数和契约 schema。"""
+    """导出文件与实时 app.openapi() 一致：73 路径、方法集合、关键参数和契约 schema。"""
     from app.main import app
 
     exported = json.loads(EXPORTED.read_text(encoding="utf-8"))
     live = app.openapi()
     assert exported == json.loads(json.dumps(live, ensure_ascii=False, sort_keys=True))
-    assert len(exported["paths"]) == 65
+    assert len(exported["paths"]) == 73
+    assert len(exported["components"]["schemas"]) == 47
     http_methods = {"get", "post", "put", "delete", "patch", "head", "options"}
     exported_methods = {
         method.upper()
@@ -148,6 +156,28 @@ def test_openapi_export_matches_live_routes_methods_parameters_and_schemas() -> 
     tasks_get = exported["paths"]["/api/v1/tasks"]["get"]
     kind_parameter = next(item for item in tasks_get["parameters"] if item["name"] == "kind")
     assert "cleanup" in json.dumps(kind_parameter)
+    assert "migrate" in json.dumps(kind_parameter)
+    runtime_query = exported["paths"]["/api/v1/logs/runtime"]["get"]
+    runtime_params = {item["name"] for item in runtime_query.get("parameters", [])}
+    assert {"start", "end", "level", "module", "keyword", "request_id", "task_id", "page", "page_size"} <= runtime_params
+    for route, method in (
+        ("/api/v1/logs/runtime/policy", "put"),
+        ("/api/v1/logs/runtime/maintenance", "post"),
+        ("/api/v1/storage/migrate", "post"),
+        ("/api/v1/files/cleanup", "post"),
+        ("/api/v1/files/cleanup/policy", "put"),
+    ):
+        operation = exported["paths"][route][method]
+        required = {
+            item["name"] for item in operation.get("parameters", []) if item.get("required")
+        }
+        assert "Idempotency-Key" in required, (route, method)
+    expire_operation = exported["paths"]["/api/v1/backups/expire"]["post"]
+    assert "requestBody" not in expire_operation and not expire_operation.get("parameters")
+    status_operation = exported["paths"]["/api/v1/storage/status"]["get"]
+    assert "parameters" not in status_operation or not status_operation["parameters"]
+    assert "requestBody" in exported["paths"]["/api/v1/storage/migrate"]["post"]
+    assert "requestBody" in exported["paths"]["/api/v1/files/cleanup"]["post"]
     schemas = exported["components"]["schemas"]
     for expected in (
         "DiscoverySnapshot",
@@ -158,6 +188,11 @@ def test_openapi_export_matches_live_routes_methods_parameters_and_schemas() -> 
         "TaskPlan",
         "TaskCleanup",
         "TaskCommand",
+        "RuntimeLogConfig",
+        "RuntimeLogMaintenance",
+        "StorageMigrationCommand",
+        "FileCleanupCommand",
+        "FileCleanupUpdate",
     ):
         assert expected in schemas, expected
     assert "cleanup" in schemas["TaskPlan"]["properties"]["kind"]["enum"]
@@ -167,7 +202,7 @@ def test_openapi_export_matches_live_routes_methods_parameters_and_schemas() -> 
 
 
 def test_generated_types_file_covers_contract_without_runtime_import() -> None:
-    """schema.d.ts 含生成头、65 路径、关键操作与 schema；运行时源码不引入该类型文件。"""
+    """schema.d.ts 含生成头、73 路径、关键操作与 schema；运行时源码不引入该类型文件。"""
     text = SCHEMA_TYPES.read_text(encoding="utf-8")
     assert "openapi-typescript" in text.splitlines()[1] and "Do not make direct changes" in text
     assert "export interface paths" in text and "export interface components" in text
@@ -178,6 +213,14 @@ def test_generated_types_file_covers_contract_without_runtime_import() -> None:
         '"/api/v1/discovery-history/{batch_id}/retry"',
         '"/api/v1/task-plans"',
         '"/api/v1/tasks/history/cleanup"',
+        '"/api/v1/logs/runtime"',
+        '"/api/v1/logs/runtime/policy"',
+        '"/api/v1/logs/runtime/maintenance"',
+        '"/api/v1/backups/expire"',
+        '"/api/v1/storage/status"',
+        '"/api/v1/storage/migrate"',
+        '"/api/v1/files/cleanup"',
+        '"/api/v1/files/cleanup/policy"',
     ):
         assert route in text, route
     for schema_name in (
@@ -187,11 +230,16 @@ def test_generated_types_file_covers_contract_without_runtime_import() -> None:
         "TaskPlanDocument:",
         "TaskPlan:",
         "TaskCleanup:",
+        "RuntimeLogConfig:",
+        "RuntimeLogMaintenance:",
+        "StorageMigrationCommand:",
+        "FileCleanupCommand:",
     ):
         assert schema_name in text, schema_name
     assert 'kind: "refresh" | "cover" | "integrity" | "backup" | "thumbnails" | "cleanup"' in text
     assert "discovery?: components[\"schemas\"][\"DiscoverySnapshot\"] | null;" in text
-    assert len({line.strip().split('"')[1] for line in text.splitlines() if line.startswith('    "/api/v1/')}) == 65
+    assert len({line.strip().split('"')[1] for line in text.splitlines() if line.startswith('    "/api/v1/')}) == 73
+    assert '"refresh" | "cover" | "import" | "integrity" | "backup" | "restore" | "thumbnails" | "cleanup" | "migrate"' in text
     assert "schema.d.ts" not in "\n".join(
         path.read_text(encoding="utf-8")
         for path in (ROOT / "frontend" / "src").rglob("*")

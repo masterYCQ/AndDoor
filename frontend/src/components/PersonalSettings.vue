@@ -82,7 +82,7 @@ const fields = { description: '描述', address: '地址', owner: '维护责任�
       <label v-for="(label, key) in fields" :key="key"><input v-model="settings[key]" type="checkbox">{{ label }}</label>
     </fieldset>
     <label>视觉特效<select v-model="settings.effects">
-      <option value="" disabled>尚未选择</option><option value="auto">Auto 自动选择</option>
+      <option value="auto">Auto 自动选择</option>
       <option v-for="(label, level) in levels" :key="label" :value="`L${level}`">L{{ level }} {{ label }}</option>
     </select></label>
     <small>当前目录：L{{ feedback.actual }} {{ levels[feedback.actual] }}{{ feedback.reduced ? ' · 系统要求减少动态效果' : '' }}</small>

@@ -436,6 +436,65 @@ def test_incremental_restore_conflicts_and_success(
     assert len(list(backup_root.glob("*.zip"))) >= 1
 
 
+def test_restore_claim_waits_for_protective_backup_under_parallel_worker(
+    client, tmp_path, monkeypatch
+) -> None:
+    """保护性备份执行期间另一 worker 不领取恢复，备份成功后才允许领取恢复。"""
+    from app.services import task_worker
+
+    real = disable_background_worker(monkeypatch)
+    _storage, _backup_root = use_isolated_roots(client, tmp_path)
+    create_site(client, "restore-protection-order")
+    backup_id = make_backup(client, real)
+    preview = client.get(f"backups/{backup_id}/preview?mode=incremental").json()["data"]
+    created = client.post(
+        "tasks/restore-incremental",
+        json={
+            "mode": "incremental",
+            "source": backup_id,
+            "token": preview["token"],
+            "state": preview["state"],
+            "confirmed": True,
+            "confirm_overwrite": False,
+        },
+        headers=headers(),
+    )
+    assert created.status_code == 202, created.text
+    restore_id = created.json()["data"]["task_id"]
+    protection = client.get("tasks?origin=protection&kind=backup").json()["data"]["items"]
+    assert len(protection) == 1
+    protection_id = protection[0]["id"]
+
+    async def claim_while_backup_runs() -> None:
+        scheduler = task_worker.TaskScheduler()
+        found, job = await task_worker.claim(scheduler=scheduler)
+        assert found and job is not None
+        assert (job["task_id"], job["kind"]) == (protection_id, "backup")
+        scheduler.acquire(str(job["task_id"]), str(job["kind"]))
+        blocked, second = await task_worker.claim(scheduler=scheduler)
+        assert blocked is False and second is None
+
+    client.portal.call(claim_while_backup_runs)
+    stamp = datetime.now(UTC).isoformat()
+    with sqlite3.connect(tmp_path / "test.db") as db:
+        db.execute(
+            "UPDATE tasks SET status='succeeded', succeeded=1, ended_at=? WHERE id=?",
+            (stamp, protection_id),
+        )
+        db.execute(
+            "UPDATE task_items SET status='succeeded', finished_at=? WHERE task_id=?",
+            (stamp, protection_id),
+        )
+
+    async def claim_after_backup() -> tuple[str, str]:
+        scheduler = task_worker.TaskScheduler()
+        found, job = await task_worker.claim(scheduler=scheduler)
+        assert found and job is not None
+        return str(job["task_id"]), str(job["kind"])
+
+    assert client.portal.call(claim_after_backup) == (restore_id, "restore")
+
+
 def test_full_restore_requires_confirmation_and_restores_shared_data(
     client, tmp_path, monkeypatch
 ) -> None:

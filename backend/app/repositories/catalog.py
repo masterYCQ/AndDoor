@@ -11,7 +11,8 @@ def relation(name: str, fields: str) -> Any:
 sites = relation(
     "websites",
     "id url url_key name description owner contact category_id version deleted_at "
-    "position pinned updated_at icon cover cover_image cover_source visit_count last_visit manual_name manual_description",
+    "position pinned updated_at icon cover cover_image cover_source visit_count last_visit "
+    "manual_name manual_description pinyin initials",
 )
 hours = relation("hourly_visits", "site_id hour visits")
 categories = relation("categories", "id name builtin position")
@@ -30,6 +31,8 @@ async def search_rows(db: AsyncSession, limit: int) -> tuple[int, list[dict[str,
             sites.c.description,
             sites.c.owner,
             sites.c.contact,
+            sites.c.pinyin,
+            sites.c.initials,
             categories.c.name.label("category"),
         )
         .join_from(sites, categories, sites.c.category_id == categories.c.id)

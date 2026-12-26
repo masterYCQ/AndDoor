@@ -75,9 +75,17 @@ def _listable(path: Path) -> bool:
 
 
 def storage_self_check(storage: Storage) -> StorageCheck:
-    """通过独立临时探针验证本地读写，失败只报告状态，不返回路径或系统错误。"""
+    """通过独立临时探针验证当前存储读写，失败只报告状态，不返回路径或系统错误。"""
     inner = getattr(storage, "current", storage)
     if not isinstance(inner, LocalStorage):
+        probe = getattr(inner, "self_check", None)
+        if callable(probe):
+            try:
+                report = probe()
+                if isinstance(report, dict):
+                    return report  # type: ignore[return-value]
+            except (OSError, ValueError, RuntimeError):
+                pass
         return {
             "storage_type": "remote",
             "root_exists": False,

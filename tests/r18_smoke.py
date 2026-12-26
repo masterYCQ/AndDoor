@@ -913,6 +913,7 @@ def check_extended_statistics(browser: Browser, origin: str, sites: dict[str, st
 
     governance = page.get_by_role("region", name="目录治理")
     expect(governance).to_contain_text("90 天")
+    expect(governance).to_contain_text("从未访问的网站从收录时起算")
     expect(governance.get_by_role("button", name="长期未访问 ·")).to_be_disabled()
     settings = api(origin, "GET", "settings")["data"]
     # 将一条已访问站点的最后访问时间调到 100 天前，确认默认 90 天清单出现并可进入批量管理。

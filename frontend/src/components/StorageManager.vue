@@ -170,13 +170,13 @@ onBeforeUnmount(reset)
 
     <section aria-label="文件清理" class="cleanup">
       <h4>文件清理</h4>
-      <p>回收站中的网站仍视为引用，仅清理无任何在册、回收站或团队图标库引用的登记文件；清理前先预览数量与预计释放空间。备份与当前正在写入的临时文件不在此范围。</p>
+      <p>回收站中的网站仍视为引用，仅清理无任何在册、回收站或团队图标库引用的登记文件；清理前先预览数量与预计释放空间。备份与当前正在写入的临时文件不在此范围；超过保留期的规范命名临时与导出文件由后台定期自动清理，仍可在此手动清理。</p>
       <template v-if="policy && preview">
         <label>临时与导出文件保留（小时）
           <input v-model.number="hoursDraft" type="number" min="1" max="720" :disabled="hoursBusy || cleanupBusy">
         </label>
         <button type="button" :disabled="!hoursChanged || hoursBusy || cleanupBusy" @click="saveHours">{{ hoursBusy ? '正在保存…' : '保存保留时间' }}</button>
-        <p>当前保留 {{ preview.temp_retention_hours }} 小时；最近定期检查 {{ preview.last_check_at ? date.format(Date.parse(preview.last_check_at)) : '尚未执行' }}。</p>
+        <p>当前保留 {{ preview.temp_retention_hours }} 小时；最近定期检查 {{ preview.last_check_at ? date.format(Date.parse(preview.last_check_at)) : '尚未执行' }}，超过保留期的临时与导出文件由后台定期自动清理，无引用登记文件仍需确认后清理。</p>
         <p role="status">清理预览：{{ cleanupSummary(preview) }}，合计 {{ preview.total_count }} 个、预计释放 {{ preview.total_bytes.toLocaleString('zh-CN') }} 字节。</p>
         <label><input type="checkbox" v-model="cleanOptions.temporary" :disabled="cleanupBusy || confirmCleanup">清理过期临时与导出文件</label>
         <label><input type="checkbox" v-model="cleanOptions.unreferenced" :disabled="cleanupBusy || confirmCleanup">清理无引用登记文件</label>

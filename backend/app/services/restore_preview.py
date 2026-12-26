@@ -14,6 +14,7 @@ from zlib import error as ZlibError
 from app.core.database import sessions
 from app.repositories.backup import (
     COVER_BACKUP_REVISIONS,
+    PHONETIC_BACKUP_REVISIONS,
     TABLES,
     batches,
     snapshot,
@@ -21,12 +22,14 @@ from app.repositories.backup import (
 from app.repositories.catalog import catalog_state, categories, sites
 from app.repositories.files import files
 from app.repositories.icon_library import LIBRARY_KEY, library_file_ids, parse_library
-from app.repositories.tasks import details, task
+from app.repositories.tasks import task
 from app.schemas.catalog import Website
 from app.schemas.cover import GeneratedCover
 from app.services.backup import logical_size, protection_budget, verify_package, volume_free
+from app.services.backup_store import LocalBackupStore, backup_location, cleanup_materialized
 from app.services.errors import Conflict
 from app.services.files import FILE_PREFIX, MAX_ICON
+from app.services.phonetics import search_keys
 
 MAX_LINE = 2 * 1024**2
 MAX_DIRECTORY = 100000
@@ -53,6 +56,17 @@ def records(archive: ZipFile, table: Any, expected: int) -> Iterator[dict[str, A
                     if "cover_image" in row or "cover_source" in row:
                         raise ValueError("旧版记录含手动封面字段")
                     row.update(cover_image=None, cover_source=None)
+                if revision not in PHONETIC_BACKUP_REVISIONS:
+                    # 旧包不含写入时检索键，读取时按名称补齐，与迁移回填结果一致。
+                    if "pinyin" in row or "initials" in row:
+                        raise ValueError("旧版记录含拼音检索键字段")
+                    name = row.get("name")
+                    keys = search_keys(name) if isinstance(name, str) else ("", "")
+                    row["pinyin"], row["initials"] = keys
+                if not isinstance(row.get("pinyin"), str) or not isinstance(
+                    row.get("initials"), str
+                ):
+                    raise ValueError("拼音检索键无效")
                 image = row.get("cover_image")
                 if image is not None:
                     if (
@@ -259,18 +273,18 @@ def preview_token(digest: str, identifier: UUID, mode: str, state: dict[str, int
 
 
 async def preview(
-    root: Path, identifier: UUID, full: bool, page: int, kind: str = "sites"
+    root: Path | object, identifier: UUID, full: bool, page: int, kind: str = "sites"
 ) -> dict[str, Any]:
     """仅允许核验已登记的成功备份，比较期间不持有写锁。"""
+    from app.services.restore import materialize_artifact
+
     async with sessions() as db:
         job = await task(db, str(identifier))
         if not job or job["kind"] != "backup" or job["status"] != "succeeded":
             raise Conflict("BACKUP_MISSING", "备份记录无效")
-        rows = await details(db, str(identifier))
-    path = root / f"{UUID(rows[0]['site_id'])}.zip"
+    temp: Path | None = None
     try:
-        if path.is_symlink() or not path.is_file():
-            raise ValueError("备份不可用")
+        path, temp = await materialize_artifact(backup_location(root), str(identifier))
         data = await asyncio.to_thread(_read, path)
     except (
         BadZipFile,
@@ -285,6 +299,8 @@ async def preview(
         ZlibError,
     ) as exc:
         raise Conflict("BACKUP_INVALID", "备份校验失败，请核对格式、文件及资源完整性") from exc
+    finally:
+        cleanup_materialized(temp)
     current: dict[str, Any] = {}
     resources: dict[str, Any] = {}
     logical = objects = entries = 0
@@ -325,8 +341,15 @@ async def preview(
         "logical_bytes": data["logical_bytes"],
         "icon_bytes": icon_bytes,
         "protection_bytes": protection_budget(logical, objects, entries) if estimating else None,
-        "backup_free": await asyncio.to_thread(volume_free, root),
+        "backup_free": await asyncio.to_thread(_backup_free, root),
     }
+
+
+def _backup_free(value: object) -> int | None:
+    store = backup_location(value)
+    if isinstance(store, LocalBackupStore):
+        return volume_free(store.root)
+    return store.free()
 
 
 def _icon_budget(current: dict[str, Any], data: dict[str, Any], full: bool) -> int:

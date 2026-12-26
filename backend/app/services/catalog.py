@@ -28,6 +28,7 @@ from app.services.errors import Conflict
 from app.services.events import catalog_events
 from app.services.files import FILE_PREFIX
 from app.services.management import batch_update, record_visit, reorder
+from app.services.phonetics import search_keys
 from app.services.recycle import cutoff
 
 
@@ -293,12 +294,17 @@ async def persist(db: AsyncSession, action: str, target: str, values: dict[str, 
                 values["manual_" + field] = int(bool(values[field]))
         values["url_key"] = sha256(url.encode()).hexdigest()
         values["name"] = values["name"] or urlsplit(url).netloc
+        # 名称落库时同步生成拼音全拼与首字母，读取目录不再逐行计算。
+        values["pinyin"], values["initials"] = search_keys(values["name"])
         await _ensure_identity(
             db, url, values["url_key"], values["category_id"], "" if action == "create" else target
         )
         if action == "create":
             await db.execute(insert(sites).values(id=target, **values))
             return
+    if action == "refresh" and "name" in values:
+        # 刷新只覆盖非手动来源的字段，名称变化时重算检索键。
+        values["pinyin"], values["initials"] = search_keys(str(values["name"]))
     version = values.pop("version")
     active = sites.c.deleted_at.is_(None)
     if action == "delete":

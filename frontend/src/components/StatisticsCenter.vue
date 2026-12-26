@@ -11,15 +11,20 @@ import CalendarComparison from './CalendarComparison.vue'
 import CategoryAnalysis from './CategoryAnalysis.vue'
 import DirectoryGovernance from './DirectoryGovernance.vue'
 import EChart from './EChart.vue'
+import SiteRanking from './SiteRanking.vue'
 import VisitCalendar from './VisitCalendar.vue'
 import VisitTrend from './VisitTrend.vue'
 
 const props = defineProps<{
   sites: Site[]
   groups: Category[]
+  favorites: string[]
   overview: Awaited<ReturnType<typeof loadOverview>>
 }>()
-const emit = defineEmits<{ category: [id: string]; select: [tab: number]; manage: [name: string, ids: string[]] }>()
+const emit = defineEmits<{
+  category: [id: string]; select: [tab: number]; manage: [name: string, ids: string[]]
+  visit: [site: Site]; favorite: [ids: string[], add: boolean]; detail: [site: Site]; edit: [site: Site]
+}>()
 const allHistory = ref(false)
 const start = ref(offset(props.overview.day, -6))
 const effectiveStart = computed(() => report.value?.start ?? start.value)
@@ -103,6 +108,11 @@ function range(count: number) {
   allHistory.value = false
   end.value = props.overview.day
   start.value = offset(end.value, 1 - count)
+}
+/** 排行清单的“查看单站统计”沿用趋势区的单站筛选，先清除分类限制以确保该站在选项中。 */
+function inspectSite(id: string) {
+  category.value = ''
+  website.value = id
 }
 function exportRows(format: 'csv' | 'json' | 'xlsx') {
   if (!report.value || pending.value || problem.value) return
@@ -227,6 +237,9 @@ watch([start, end, category, website, hourly, allHistory, retry, () => props.sit
         </table></div>
       </details>
     </template>
+    <SiteRanking :sites="sites" :favorites="favorites" @visit="emit('visit', $event)"
+      @favorite="(id, add) => emit('favorite', [id], add)" @detail="emit('detail', $event)"
+      @edit="emit('edit', $event)" @inspect="inspectSite" />
     <CategoryAnalysis v-if="(!allHistory || report) && effectiveStart && end && effectiveStart <= end && end <= overview.day && Date.parse(end)-Date.parse(effectiveStart) <= 365*DAY_MS" :start="effectiveStart" :end="end" :sites="active" :groups="props.groups" @category="id => emit('category',id)" />
     <DirectoryGovernance :sites="sites" :groups="props.groups" @manage="(name, ids) => emit('manage', name, ids)" />
     <h2>分类分布</h2>

@@ -154,15 +154,20 @@ async def category_totals(
     ]
 
 
-async def inactive_ids(db: AsyncSession, cutoff: str) -> list[str]:
-    """只匹配有有效最后访问记录的在册网站，绝不推断从未访问网站的起算日。"""
+async def inactive_ids(db: AsyncSession, cutoff: str, collection_cutoff: str) -> list[str]:
+    """查询达到未访问阈值的在册网站。UUID v7 的前 48 位保存收录毫秒时间。"""
+    last_visit = sites.c.last_visit
+    identifier = sites.c.id
     rows = await db.scalars(
-        select(sites.c.id)
+        select(identifier)
         .where(
             sites.c.deleted_at.is_(None),
-            sites.c.visit_count > 0,
-            sites.c.last_visit != "",
-            sites.c.last_visit <= cutoff,
+            ((sites.c.visit_count > 0) & (last_visit != "") & (last_visit <= cutoff))
+            | (
+                (sites.c.visit_count == 0)
+                & (func.substr(identifier, 15, 1) == "7")
+                & (func.substr(identifier, 1, 13) <= collection_cutoff)
+            ),
         )
         .order_by(sites.c.last_visit, sites.c.id)
     )

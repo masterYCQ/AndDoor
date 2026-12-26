@@ -2,7 +2,6 @@ import re
 from urllib.parse import urlsplit
 
 from app.schemas.search import SearchQuery, SearchTerm
-from app.services.phonetics import search_keys
 
 MAX_SEARCH_ROWS = 5000
 
@@ -26,14 +25,17 @@ def _matches(row: dict[str, str], term: SearchTerm) -> bool:
         value in row[key] for key in ("url", "description", "category", "owner", "contact")
     ):
         return True
-    name = row["name"]
-    if value in name or any(value in key for key in search_keys(name)):
+    # 全拼和首字母使用写入时持久化的检索键，不再在候选扫描中逐行生成。
+    if value in row["name"] or value in row["pinyin"] or value in row["initials"]:
         return True
     # 仅按长度排除必不可能的候选，最终换位和拼写纠错仍由同一份 Fuse 规则决定。
     if not re.fullmatch("[a-z]{4,64}", value):
         return False
     distance = 2 if len(value) >= 8 else 1
-    return any(abs(len(word) - len(value)) <= distance for word in re.findall("[a-z]{4,}", name))
+    return any(
+        abs(len(word) - len(value)) <= distance
+        for word in re.findall("[a-z]{4,}", row["name"])
+    )
 
 
 def candidates(rows: list[dict[str, str]], query: SearchQuery) -> list[str] | None:
